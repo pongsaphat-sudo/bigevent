@@ -2589,84 +2589,6 @@ function layout(string $title, callable $content, string $description = '', stri
                     setTimeout(() => status?.classList.add('hidden'), 1800);
                 });
             });
-            document.querySelectorAll('[data-home-hero]').forEach((hero) => {
-                const slides = Array.from(hero.querySelectorAll('[data-home-hero-slide]'));
-                const copies = Array.from(hero.querySelectorAll('[data-home-hero-copy]'));
-                const dots = Array.from(hero.querySelectorAll('[data-home-hero-dot]'));
-                const strip = hero.querySelector('[data-home-work-strip]');
-                const pauseButton = hero.querySelector('[data-home-hero-toggle]');
-                const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-                let current = 0;
-                let timer = null;
-                let manualPaused = false;
-                let interactionPaused = false;
-                const show = (index) => {
-                    if (!slides.length) return;
-                    current = (index + slides.length) % slides.length;
-                    slides.forEach((slide, i) => {
-                        if (i === current) {
-                            const image = slide.querySelector('img[data-src]');
-                            if (image) {
-                                image.src = image.dataset.src;
-                                if (image.dataset.srcset) image.srcset = image.dataset.srcset;
-                                delete image.dataset.src;
-                                delete image.dataset.srcset;
-                            }
-                        }
-                        slide.classList.toggle('opacity-100', i === current);
-                        slide.classList.toggle('opacity-0', i !== current);
-                    });
-                    copies.forEach((copy, i) => copy.classList.toggle('hidden', i !== current));
-                    dots.forEach((dot, i) => {
-                        dot.classList.toggle('is-active', i === current);
-                        dot.setAttribute('aria-pressed', i === current ? 'true' : 'false');
-                    });
-                };
-                const restart = () => {
-                    if (timer) window.clearInterval(timer);
-                    timer = null;
-                    if (slides.length > 1 && !manualPaused && !interactionPaused && !reduceMotion.matches && !document.hidden) {
-                        timer = window.setInterval(() => show(current + 1), 6500);
-                    }
-                };
-                hero.querySelector('[data-home-hero-prev]')?.addEventListener('click', () => {
-                    show(current - 1);
-                    restart();
-                });
-                hero.querySelector('[data-home-hero-next]')?.addEventListener('click', () => {
-                    show(current + 1);
-                    restart();
-                });
-                dots.forEach((dot) => dot.addEventListener('click', () => {
-                    show(Number(dot.dataset.homeHeroDot || 0));
-                    restart();
-                }));
-                pauseButton?.addEventListener('click', () => {
-                    manualPaused = !manualPaused;
-                    pauseButton.setAttribute('aria-pressed', manualPaused ? 'true' : 'false');
-                    pauseButton.textContent = manualPaused ? (document.documentElement.lang === 'en' ? 'Play' : 'เล่นสไลด์') : (document.documentElement.lang === 'en' ? 'Pause' : 'หยุดสไลด์');
-                    restart();
-                });
-                hero.addEventListener('mouseenter', () => { interactionPaused = true; restart(); });
-                hero.addEventListener('mouseleave', () => { interactionPaused = false; restart(); });
-                hero.addEventListener('focusin', () => { interactionPaused = true; restart(); });
-                hero.addEventListener('focusout', (event) => {
-                    if (!hero.contains(event.relatedTarget)) { interactionPaused = false; restart(); }
-                });
-                hero.addEventListener('keydown', (event) => {
-                    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-                        event.preventDefault();
-                        show(current + (event.key === 'ArrowRight' ? 1 : -1));
-                        restart();
-                    }
-                });
-                document.addEventListener('visibilitychange', restart);
-                reduceMotion.addEventListener('change', restart);
-                hero.querySelector('[data-home-strip-prev]')?.addEventListener('click', () => strip?.scrollBy({ left: -320, behavior: 'smooth' }));
-                hero.querySelector('[data-home-strip-next]')?.addEventListener('click', () => strip?.scrollBy({ left: 320, behavior: 'smooth' }));
-                show(0);
-                restart();
-            });
             syncHeader();
             window.addEventListener('scroll', syncHeader, { passive: true });
         </script>
@@ -3072,6 +2994,77 @@ function home_hero_text(array $item, string $field, string $fallback, int $limit
     return mb_strlen($value) > $limit ? rtrim(mb_substr($value, 0, $limit)) . '…' : $value;
 }
 
+function stage_asset(string $file): string
+{
+    return '/assets/' . $file . '?v=' . (int) @filemtime(__DIR__ . '/assets/' . $file);
+}
+
+/** Thai has no spaces to wrap at, so headings list the phrases that must stay on one line. */
+function stage_phrases(array $phrases): string
+{
+    // A space at the end of a phrase goes outside its span, where it still shows when two phrases share a line.
+    return implode('<wbr>', array_map(static fn(string $phrase): string => '<span>' . e(rtrim($phrase)) . '</span>' . (str_ends_with($phrase, ' ') ? ' ' : ''), $phrases));
+}
+
+/** Header of an inner page: the homepage stage seen from another place (scripts/stage/stage.py, view=$scene). */
+function stage_page_hero(string $scene, array $title, string $summary, string $focus = '70% 40%', string $class = '', ?callable $extra = null): void
+{
+    ?>
+    <section class="page-hero <?= e($class) ?>" data-depth-hero>
+        <div class="page-hero__scene" aria-hidden="true"><img src="<?= e(stage_asset("img/stage/page-{$scene}.webp")) ?>" width="1920" height="1080" alt="" fetchpriority="high" style="object-position: <?= e($focus) ?>" data-depth></div>
+        <div class="page-hero__inner">
+            <div class="page-hero__copy">
+                <h1 class="page-hero__title"><?= stage_phrases($title) ?></h1>
+                <p class="page-hero__summary"><?= e($summary) ?></p>
+            </div>
+            <?php if ($extra) $extra(); ?>
+        </div>
+    </section>
+    <?php
+}
+
+function stage_finale(array $title): void
+{
+    $en = current_lang() === 'en';
+    ?>
+    <section class="stage-finale px-4 py-24 sm:px-6 lg:px-8">
+        <div class="mx-auto max-w-3xl text-center">
+            <h2 class="stage-finale__title"><?= stage_phrases($title) ?></h2>
+            <div class="stage-hero__buttons justify-center">
+                <a href="<?= e(url_for('/contact')) ?>" class="stage-button stage-button--primary"><?= $en ? 'Talk to us' : 'ปรึกษาเรา' ?></a>
+                <a href="<?= e(setting('line_oa_url', LINE_OA_URL)) ?>" class="stage-button stage-button--secondary" target="_blank" rel="noopener">LINE OA</a>
+            </div>
+        </div>
+    </section>
+    <?php
+}
+
+function stage_depth_script(): void
+{
+    ?>
+    <script type="module" src="<?= e(stage_asset('js/stage-depth.mjs')) ?>"></script>
+    <?php
+}
+
+/** When each part of the homepage stage plays, counted in screens of scrolling. home-stage.mjs reads the same numbers. */
+function home_stage_timeline(int $works): array
+{
+    $line = ['copy' => [0.15, 0.45]];
+    $at = 0.45;
+    if ($works) {
+        $line['rise'] = [0.3, 0.95];
+        $line['turn'] = [1.05, round(1.05 + max(0.2, ($works - 1) * 0.27), 2)];
+        $line['fall'] = [$line['turn'][1] + 0.12, $line['turn'][1] + 0.6];
+        $at = $line['fall'][1] - 0.15;
+    }
+    foreach ([0, 1] as $step) {
+        $line['steps'][] = [round($at + $step * 0.75, 2), round($at + $step * 0.75 + 0.75, 2)];
+    }
+    $line['end'] = round($at + 1.3, 2);
+
+    return $line;
+}
+
 function home_page(): void
 {
     $banner = all('banners', 'is_active = 1', 'sort_order ASC, id DESC')[0] ?? null;
@@ -3079,8 +3072,9 @@ function home_page(): void
     $clients = all('clients', 'is_active = 1', 'sort_order ASC, id DESC');
     $articles = all('articles', 'is_published = 1', 'published_at DESC, id DESC');
     $lang = current_lang();
+    $latest = array_slice($portfolios, 0, 6);
     $latestWorkItems = [];
-    foreach (array_slice($portfolios, 0, 5) as $index => $item) {
+    foreach ($latest as $index => $item) {
         $latestWorkItems[] = [
             '@type' => 'ListItem',
             'position' => $index + 1,
@@ -3095,142 +3089,97 @@ function home_page(): void
             'itemListElement' => $latestWorkItems,
         ]]);
     }
-    layout($lang === 'en' ? 'Home' : 'หน้าแรก', function () use ($banner, $portfolios, $clients, $articles) {
-        $heroSlides = array_slice($portfolios, 0, 5);
-        if (!$heroSlides && $banner) {
-            $heroSlides = [[
-                'title' => $banner['title'] ?? '',
-                'title_en' => $banner['title_en'] ?? '',
-                'category' => 'Full-service Event Organizer',
-                'category_en' => 'Full-service Event Organizer',
-                'description' => $banner['subtitle'] ?? '',
-                'description_en' => $banner['subtitle_en'] ?? '',
-                'hero_title' => $banner['title'] ?? '',
-                'hero_title_en' => $banner['title_en'] ?? '',
-                'hero_summary' => $banner['subtitle'] ?? '',
-                'hero_summary_en' => $banner['subtitle_en'] ?? '',
-                'image_path' => $banner['image_path'] ?? '',
-                'slug' => '',
-                'slug_en' => '',
-            ]];
+    layout($lang === 'en' ? 'Home' : 'หน้าแรก', function () use ($banner, $latest, $clients, $articles) {
+        $en = current_lang() === 'en';
+        // A banner that only holds the registered company name is not a headline, so the slogan stands in for it.
+        $heroTitle = home_hero_text($banner ?? [], 'title', 'title', 100);
+        $heroSummary = home_hero_text($banner ?? [], 'subtitle', 'subtitle', 170);
+        if ($heroTitle === '' || preg_match('/^(บริษัท\s.+\sจำกัด.*|.+\bco\.?,?\s*ltd\.?)$/iu', $heroTitle)) {
+            $heroTitle = $en ? 'Events worth remembering' : 'สร้างงานอีเวนต์ให้ทุกคนจดจำ';
+            $heroSummary = '';
         }
-        if (!$heroSlides) {
-            $heroSlides = [[
-                'title' => current_lang() === 'en' ? 'Big Event Organizer' : 'บิ๊กอีเว้นท์ ออแกไนเซอร์',
-                'hero_title' => 'สร้างงานอีเวนต์ให้ทุกคนจดจำ',
-                'hero_title_en' => 'Events worth remembering',
-                'hero_summary' => 'ทีมเดียวดูแลครีเอทีฟ โปรดักชัน และการจัดงานครบวงจร',
-                'hero_summary_en' => 'Creative, production and on-site operations in one team.',
-                'image_path' => '/assets/img/og-default.png',
-            ]];
-        }
+        // Thai has no spaces to wrap at, so the slogan carries its own break point between the two phrases.
+        $heroTitleHtml = str_replace('สร้างงานอีเวนต์ให้', '<span>สร้างงานอีเวนต์</span><wbr><span>ให้', e($heroTitle), $split) . ($split ? '</span>' : '');
+        $heroSummary = $heroSummary ?: ($en ? 'Creative, production and on-site operations in one team.' : 'ทีมเดียวดูแลครีเอทีฟ โปรดักชัน และการจัดงานครบวงจร');
+        $steps = $en
+            ? [['Creative & Production', 'Concept and storytelling, stage, lighting, sound and technical crew'], ['Operation', 'Registration, supplier and front-of-house flow']]
+            : [['Creative & Production', 'คิดคอนเซปต์ เล่าเรื่องแบรนด์ เวที แสง เสียง และทีมเทคนิค'], ['Operation', 'ลงทะเบียน ซัพพลายเออร์ และการดูแลหน้างาน']];
         ?>
-        <section class="home-hero" data-home-hero aria-label="<?= current_lang() === 'en' ? 'Latest event projects' : 'ผลงานอีเวนต์ล่าสุด' ?>">
-          <div class="home-hero__stage">
-            <div class="home-hero__backdrop">
-                <?php foreach ($heroSlides as $index => $slide): ?>
-                    <div class="absolute inset-0 transition-opacity duration-700 <?= $index === 0 ? 'opacity-100' : 'opacity-0' ?>" data-home-hero-slide>
-                        <?php $slideImage = image_src($slide['image_path'] ?? null); $slideSrcset = responsive_image_srcset($slide['image_path'] ?? null); ?>
-                        <img <?= $index === 0 ? 'src="' . e($slideImage) . '"' : 'data-src="' . e($slideImage) . '"' ?> <?= $slideSrcset !== '' ? ($index === 0 ? 'srcset' : 'data-srcset') . '="' . e($slideSrcset) . '"' : '' ?> sizes="100vw" alt="" class="h-full w-full object-cover" <?= $index === 0 ? 'fetchpriority="high"' : 'loading="lazy" decoding="async"' ?>>
+        <section class="stage-hero" data-stage-hero data-stage-timeline="<?= e(json_encode($timeline = home_stage_timeline(count($latest)))) ?>" style="--screens: <?= $timeline['end'] ?>" aria-labelledby="stage-title">
+            <?php // Picks the scrolling layout before the first paint, so the page does not jump when home-stage.mjs arrives. ?>
+            <script>if (matchMedia('(min-width: 768px) and (min-height: 520px) and (prefers-reduced-motion: no-preference)').matches) document.currentScript.parentElement.classList.add('is-pinned');</script>
+            <div class="stage-hero__sticky">
+                <div class="stage-scene" data-stage-scene data-video-wide="<?= e(stage_asset('video/stage-desktop.mp4')) ?>" data-video-small="<?= e(stage_asset('video/stage-mobile.mp4')) ?>" aria-hidden="true">
+                    <div class="stage-scene__back" data-stage-back>
+                        <picture>
+                            <source media="(max-width: 767px)" srcset="<?= e(stage_asset('img/stage/stage-mobile.webp')) ?>" width="720" height="960">
+                            <img src="<?= e(stage_asset('img/stage/stage-desktop.webp')) ?>" width="1920" height="1080" alt="" fetchpriority="high">
+                        </picture>
+                        <video muted loop playsinline preload="none" tabindex="-1" data-stage-video></video>
                     </div>
-                <?php endforeach; ?>
-                <div class="absolute inset-0 bg-[linear-gradient(90deg,rgba(2,6,23,.94)_0%,rgba(2,6,23,.74)_38%,rgba(2,6,23,.18)_70%),linear-gradient(0deg,rgba(2,6,23,.82),rgba(2,6,23,.06)_46%,rgba(2,6,23,.42))]"></div>
-                <div class="absolute inset-x-0 bottom-0 h-64 bg-gradient-to-t from-slate-950 via-slate-950/55 to-transparent"></div>
-            </div>
-            <button type="button" class="home-hero__arrow home-hero__arrow--prev" data-home-hero-prev aria-label="<?= current_lang() === 'en' ? 'Previous project' : 'ผลงานก่อนหน้า' ?>">
-                <i data-lucide="chevron-left" class="h-7 w-7"></i>
-            </button>
-            <button type="button" class="home-hero__arrow home-hero__arrow--next" data-home-hero-next aria-label="<?= current_lang() === 'en' ? 'Next project' : 'ผลงานถัดไป' ?>">
-                <i data-lucide="chevron-right" class="h-7 w-7"></i>
-            </button>
-            <div class="home-hero__content">
-                <div class="home-hero__grid">
-                    <div class="home-hero__copy-frame">
-                        <h1 class="home-hero__eyebrow"><?= current_lang() === 'en' ? 'BIG EVENT · FULL-SERVICE EVENT ORGANIZER' : 'BIG EVENT · รับจัดงานอีเวนต์ครบวงจร' ?></h1>
-                        <?php foreach ($heroSlides as $index => $slide): ?>
-                            <?php $slideUrl = !empty($slide['id']) ? portfolio_url($slide) : url_for($banner['cta_url'] ?? '/portfolio'); ?>
-                            <div class="home-hero__copy <?= $index === 0 ? '' : 'hidden' ?>" data-home-hero-copy>
-                                <p class="home-hero__category"><?= e(localized($slide, 'category') ?: (current_lang() === 'en' ? 'Latest project' : 'ผลงานล่าสุด')) ?></p>
-                                <h2 class="home-hero__title"><?= e(home_hero_text($slide, 'hero_title', 'title', 100)) ?></h2>
-                                <p class="home-hero__summary"><?= e(home_hero_text($slide, 'hero_summary', 'description', 170)) ?></p>
-                                <div class="home-hero__buttons">
-                                    <a href="<?= e($slideUrl) ?>" class="home-hero__button home-hero__button--primary">
-                                        <i data-lucide="play" class="h-4 w-4 fill-current"></i>
-                                        <?= current_lang() === 'en' ? 'View This Work' : 'ดูผลงานนี้' ?>
-                                    </a>
-                                    <a href="<?= e(url_for('/portfolio')) ?>" class="home-hero__button home-hero__button--secondary">
-                                        <i data-lucide="bookmark" class="h-4 w-4"></i>
-                                        <?= e(t('view_all')) ?>
-                                    </a>
-                                </div>
-                            </div>
-                        <?php endforeach; ?>
-                        <div class="home-hero__controls" data-home-hero-dots>
-                            <?php foreach ($heroSlides as $index => $_): ?>
-                                <button type="button" class="home-hero__dot <?= $index === 0 ? 'is-active' : '' ?>" data-home-hero-dot="<?= $index ?>" aria-label="<?= current_lang() === 'en' ? 'Show project' : 'แสดงผลงาน' ?> <?= $index + 1 ?>" aria-pressed="<?= $index === 0 ? 'true' : 'false' ?>"></button>
-                            <?php endforeach; ?>
-                            <?php if (count($heroSlides) > 1): ?><button type="button" class="home-hero__pause" data-home-hero-toggle aria-pressed="false"><?= current_lang() === 'en' ? 'Pause' : 'หยุดสไลด์' ?></button><?php endif; ?>
-                        </div>
-                    </div>
-                    <div class="home-hero__services">
-                        <p class="home-hero__services-title"><?= current_lang() === 'en' ? 'Complete event production' : 'เราครบจบงานอีเวนต์' ?></p>
-                        <div class="home-hero__services-list">
-                            <?php foreach (current_lang() === 'en' ? [['Creative', 'Concept, content direction and storytelling'], ['Production', 'Stage, lighting, sound and technical crew'], ['Operation', 'Registration, supplier and front-of-house flow']] : [['Creative', 'คอนเซ็ปต์ คอนเทนต์ และเรื่องเล่าของงาน'], ['Production', 'เวที แสง สี เสียง และทีมเทคนิค'], ['Operation', 'ลงทะเบียน ซัพพลายเออร์ และ flow หน้างาน']] as [$name, $desc]): ?>
-                                <div class="home-hero__service">
-                                    <div class="home-hero__service-name"><?= e($name) ?></div>
-                                    <p><?= e($desc) ?></p>
-                                </div>
-                            <?php endforeach; ?>
-                        </div>
+                    <div class="stage-scene__dim" data-stage-dim></div>
+                </div>
+                <div class="stage-hero__content" data-stage-copy>
+                    <h1 class="stage-hero__eyebrow"><?= $en ? 'Big Event, full-service event organizer' : 'บิ๊กอีเว้นท์ รับจัดงานอีเวนต์ครบวงจร' ?></h1>
+                    <h2 class="stage-hero__title<?= mb_strlen($heroTitle) > 45 ? ' stage-hero__title--long' : '' ?>" id="stage-title"><?= $heroTitleHtml ?></h2>
+                    <p class="stage-hero__summary"><?= e($heroSummary) ?></p>
+                    <div class="stage-hero__buttons">
+                        <a href="<?= e(url_for('/contact')) ?>" class="stage-button stage-button--primary"><?= $en ? 'Talk to us' : 'ปรึกษาเรา' ?></a>
+                        <a href="<?= e(url_for('/services')) ?>" class="stage-button stage-button--secondary"><?= $en ? 'Our services' : 'ดูบริการ' ?></a>
                     </div>
                 </div>
-            </div>
-          </div>
-                <?php if ($portfolios): ?>
-                    <div class="home-hero__rail">
-                      <div class="home-hero__rail-inner">
-                        <div class="home-hero__rail-heading">
-                            <h2><?= current_lang() === 'en' ? 'Latest work' : 'ผลงานล่าสุด' ?></h2>
-                            <div class="flex items-center gap-3">
-                                <a href="<?= e(url_for('/portfolio')) ?>" class="text-xs font-extrabold text-gold hover:text-white"><?= e(t('view_all')) ?></a>
-                                <div class="hidden gap-2 sm:flex">
-                                <button type="button" class="grid h-10 w-10 place-items-center rounded-full bg-white/10 backdrop-blur hover:bg-white/20" data-home-strip-prev aria-label="Scroll works left"><i data-lucide="chevron-left" class="h-5 w-5"></i></button>
-                                <button type="button" class="grid h-10 w-10 place-items-center rounded-full bg-white/10 backdrop-blur hover:bg-white/20" data-home-strip-next aria-label="Scroll works right"><i data-lucide="chevron-right" class="h-5 w-5"></i></button>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="home-hero__work-strip" data-home-work-strip>
-                            <?php foreach (array_slice($portfolios, 0, 8) as $item): ?>
-                                <a href="<?= portfolio_url($item) ?>" class="home-hero__work-card group">
-                                    <img src="<?= e(image_src($item['image_path'])) ?>" srcset="<?= e(responsive_image_srcset($item['image_path'])) ?>" sizes="(max-width: 640px) 208px, 288px" alt="<?= e(localized($item, 'title')) ?>" class="h-full w-full object-cover transition duration-500 group-hover:scale-105" loading="lazy" decoding="async">
-                                    <div class="absolute inset-0 bg-gradient-to-t from-slate-950/88 via-slate-950/20 to-transparent"></div>
-                                    <div class="absolute inset-x-0 bottom-0 p-4">
-                                        <p class="line-clamp-1 text-xs font-extrabold uppercase tracking-wider text-gold"><?= e(localized($item, 'category')) ?></p>
-                                        <h3 class="mt-1 line-clamp-2 text-base font-extrabold leading-snug"><?= e(localized($item, 'title')) ?></h3>
-                                    </div>
-                                </a>
-                            <?php endforeach; ?>
-                        </div>
-                      </div>
+                <?php if ($latest): // Screens that rise between the stage and the front row; without the scrolling layout they are a strip to swipe. ?>
+                <div class="stage-work" data-stage-work>
+                    <div class="stage-work__head">
+                        <h2 class="stage-work__title"><?= $en ? 'Latest work' : 'ผลงานล่าสุด' ?></h2>
+                        <a href="<?= e(url_for('/portfolio')) ?>" class="stage-work__all"><?= $en ? 'See all work' : 'ดูผลงานทั้งหมด' ?></a>
                     </div>
+                    <ul class="stage-work__list">
+                        <?php foreach ($latest as $item): $src = image_src($item['image_path']); preg_match('~(\S+) 960w~', responsive_image_srcset($item['image_path']), $medium); ?>
+                            <li class="stage-work__item" data-stage-screen>
+                                <a href="<?= e(portfolio_url($item)) ?>" class="stage-work__link">
+                                    <img src="<?= e($medium[1] ?? $src) ?>" width="960" height="640" alt="" decoding="async" fetchpriority="low">
+                                    <span class="stage-work__name"><?= e(trim(localized($item, 'title'))) ?></span>
+                                </a>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
+                </div>
                 <?php endif; ?>
+                <picture class="stage-scene__front" data-stage-front aria-hidden="true">
+                    <source media="(max-width: 767px)" srcset="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==">
+                    <img src="<?= e(stage_asset('img/stage/crowd-front.webp')) ?>" width="1920" height="480" alt="">
+                </picture>
+                <ol class="stage-steps">
+                    <?php foreach ($steps as $index => [$name, $desc]): ?>
+                        <li class="stage-steps__item" data-stage-step="<?= $index ?>">
+                            <span class="stage-steps__name"><?= e($name) ?></span>
+                            <span class="stage-steps__desc"><?= e($desc) ?></span>
+                        </li>
+                    <?php endforeach; ?>
+                </ol>
+                <button type="button" class="stage-hero__toggle" data-stage-toggle data-label-pause="<?= $en ? 'Pause motion' : 'หยุดการเคลื่อนไหว' ?>" data-label-play="<?= $en ? 'Play motion' : 'เล่นการเคลื่อนไหว' ?>" hidden>
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path class="stage-hero__icon-pause" d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/><path class="stage-hero__icon-play" d="M8 5l11 7-11 7z"/></svg>
+                </button>
+            </div>
         </section>
+        <script type="module" src="/assets/js/home-stage.mjs?v=<?= (int) @filemtime(__DIR__ . '/assets/js/home-stage.mjs') ?>" onerror="document.querySelector('[data-stage-hero]').classList.remove('is-pinned')"></script>
 
-        <section class="bg-white px-4 py-20 sm:px-6 lg:px-8">
+        <section class="stage-services px-4 py-20 sm:px-6 lg:px-8">
             <div class="mx-auto grid max-w-7xl gap-10 lg:grid-cols-[.78fr_1.22fr] lg:items-start">
                 <div class="lg:sticky lg:top-28">
-                    <p class="text-sm font-extrabold uppercase tracking-[0.25em] text-coral">What we do</p>
+                    <p class="text-sm font-extrabold uppercase tracking-[0.25em] text-[#e8bd66]">What we do</p>
                     <h2 class="mt-3 text-3xl font-extrabold tracking-tight sm:text-4xl"><?= current_lang() === 'en' ? 'We take care of every detail from first idea to final wrap-up.' : 'ดูแลงานตั้งแต่ไอเดียแรกจนแขกคนสุดท้ายกลับบ้าน' ?></h2>
-                    <p class="mt-5 max-w-md text-base leading-8 text-slate-600"><?= current_lang() === 'en' ? 'One team for creative direction, production, media and on-site operations, so every touchpoint feels consistent.' : 'ทีมเดียวดูแลทั้งครีเอทีฟ โปรดักชัน สื่อ และ operation หน้างาน เพื่อให้งานออกมาชัดและต่อเนื่องทุกจุดสัมผัส' ?></p>
+                    <p class="mt-5 max-w-md text-base leading-8 text-slate-300"><?= current_lang() === 'en' ? 'One team for creative direction, production, media and on-site operations, so every touchpoint feels consistent.' : 'ทีมเดียวดูแลทั้งครีเอทีฟ โปรดักชัน สื่อ และ operation หน้างาน เพื่อให้งานออกมาชัดและต่อเนื่องทุกจุดสัมผัส' ?></p>
                 </div>
                 <div class="grid gap-4 sm:grid-cols-2">
                     <?php foreach (current_lang() === 'en' ? [['calendar-check', 'Event Organizer', 'Corporate events, exhibitions, seminars, concerts and booth management.'], ['clapperboard', 'Media Production', 'Advertising, PR materials, music production and video content.'], ['badge-check', 'Print & Fabrication', 'Vinyl signs, backdrops, standees, public relations signage and displays.'], ['shirt', 'Graphic & Apparel', 'Event graphics, apparel production and screen printing.']] : [['calendar-check', 'Event Organizer', 'รับจัดงาน Event, ออแกไนเซอร์, เอ็กซิบิชั่น, สัมมนา, คอนเสิร์ต และจัดบูธร้านค้า'], ['clapperboard', 'Media Production', 'รับผลิตสื่อ โฆษณา ประชาสัมพันธ์ ผลิตเพลง และมิวสิกวิดีโอ'], ['badge-check', 'Print & Fabrication', 'รับผลิตป้าย ไวนิล แบลกดรอป สแตนดี้ ป้ายประชาสัมพันธ์ และป้าย ส.ส.'], ['shirt', 'Graphic & Apparel', 'รับผลิตเสื้อ สกรีนเสื้อ และออกแบบกราฟิกสำหรับงานอีเว้นท์']] as [$icon, $name, $desc]): ?>
-                        <div class="group rounded-[1.35rem] border border-slate-100 bg-slate-50 p-6 transition hover:-translate-y-1 hover:border-coral/20 hover:bg-white hover:shadow-soft">
-                            <div class="mb-5 grid h-11 w-11 place-items-center rounded-2xl bg-white text-coral shadow-sm ring-1 ring-slate-100 transition group-hover:bg-coral group-hover:text-white">
+                        <div class="stage-card group" data-tilt>
+                            <div class="stage-card__icon">
                                 <i data-lucide="<?= e($icon) ?>" class="h-5 w-5"></i>
                             </div>
                             <h3 class="text-lg font-extrabold"><?= e($name) ?></h3>
-                            <p class="mt-2 text-sm leading-7 text-slate-600"><?= e($desc) ?></p>
+                            <p class="mt-2 text-sm leading-7 text-slate-300"><?= e($desc) ?></p>
                         </div>
                     <?php endforeach; ?>
                 </div>
@@ -3239,44 +3188,13 @@ function home_page(): void
 
         <?php render_home_ecatalog_section(); ?>
 
-        <section class="bg-[#f3f0ea] px-4 py-20 sm:px-6 lg:px-8">
-            <div class="mx-auto max-w-7xl">
-                <div class="mb-8 flex flex-col justify-between gap-4 md:flex-row md:items-end">
-                    <div>
-                        <p class="text-sm font-extrabold uppercase tracking-[0.25em] text-coral">Selected works</p>
-                        <h2 class="mt-3 text-3xl font-extrabold"><?= current_lang() === 'en' ? 'Selected work' : 'ผลงานที่เลือกมาให้ดู' ?></h2>
-                    </div>
-                    <a href="<?= e(url_for('/portfolio')) ?>" class="inline-flex items-center gap-2 rounded-full bg-white px-5 py-3 text-sm font-extrabold text-slate-700 shadow-sm ring-1 ring-slate-100 hover:text-coral"><?= e(t('view_all')) ?> <i data-lucide="arrow-right" class="h-4 w-4"></i></a>
-                </div>
-                <div class="grid gap-5 lg:grid-cols-3">
-                    <?php foreach (array_slice($portfolios, 0, 3) as $index => $item): ?>
-                        <a href="<?= portfolio_url($item) ?>" class="group overflow-hidden rounded-[1.5rem] bg-white shadow-sm ring-1 ring-black/5 transition hover:-translate-y-1 hover:shadow-soft <?= $index === 0 ? 'lg:col-span-1' : '' ?>">
-                            <div class="<?= $index === 0 ? 'aspect-[4/3]' : 'aspect-[4/3]' ?> overflow-hidden">
-                                <img src="<?= e(image_src($item['image_path'])) ?>" srcset="<?= e(responsive_image_srcset($item['image_path'])) ?>" sizes="(max-width: 1024px) 100vw, 33vw" alt="<?= e(localized($item, 'title')) ?>" class="h-full w-full object-cover transition duration-500 group-hover:scale-105" loading="lazy" decoding="async">
-                            </div>
-                            <div class="p-6">
-                                <div class="mb-4 flex items-center justify-between gap-3">
-                                    <p class="text-xs font-extrabold uppercase tracking-wider text-coral"><?= e(localized($item, 'category')) ?></p>
-                                    <span class="grid h-9 w-9 place-items-center rounded-full bg-slate-950 text-white transition group-hover:bg-coral">
-                                        <i data-lucide="arrow-up-right" class="h-4 w-4"></i>
-                                    </span>
-                                </div>
-                                <h3 class="mt-2 text-xl font-extrabold"><?= e(localized($item, 'title')) ?></h3>
-                                <p class="mt-3 line-clamp-2 text-sm leading-7 text-slate-600"><?= e(localized($item, 'description')) ?></p>
-                            </div>
-                        </a>
-                    <?php endforeach; ?>
-                </div>
-            </div>
-        </section>
-
         <section class="bg-white px-4 py-20 sm:px-6 lg:px-8">
             <div class="mx-auto max-w-7xl">
                 <div class="mx-auto mb-8 max-w-2xl text-center">
                     <p class="text-sm font-extrabold uppercase tracking-[0.25em] text-slate-400">Trusted by brands</p>
                     <h2 class="mt-3 text-3xl font-extrabold"><?= current_lang() === 'en' ? 'Organizations that trust our event team' : 'องค์กรและแบรนด์ที่ไว้วางใจทีมของเรา' ?></h2>
                 </div>
-                <div class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+                <div class="stage-clients grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
                     <?php foreach ($clients as $client): ?>
                         <?= client_card($client, true) ?>
                     <?php endforeach; ?>
@@ -3306,7 +3224,10 @@ function home_page(): void
                 </div>
             </div>
         </section>
+
         <?php
+        stage_finale($en ? ['Ready to light up ', 'your next event?'] : ['พร้อมเปิดไฟ', 'ให้งานครั้งต่อไปของคุณ']);
+        stage_depth_script();
     }, $lang === 'en' ? 'Bigevent Organizer is a full-service event company for corporate events, product launches, exhibitions and organizational events from concept to show day.' : 'Bigevent Organizer บริษัทรับจัดงานอีเวนต์ครบวงจร ดูแล Corporate Event, Product Launch, Exhibition และงานองค์กรตั้งแต่คอนเซ็ปต์ถึงวันจริง', $banner['image_path'] ?? '');
 }
 
@@ -3370,50 +3291,58 @@ function about_page(): void
 {
     $lang = current_lang();
     layout($lang === 'en' ? 'About Us' : 'เกี่ยวกับเรา', function () {
+        $en = current_lang() === 'en';
+        // [shown, level out of 100, label]
+        $scores = [
+            ['4.5/5', 90, $en ? 'Performance' : 'คุณภาพงาน'],
+            ['90', 90, $en ? 'Design' : 'งานออกแบบ'],
+            ['88', 88, $en ? 'Process' : 'ขั้นตอนทำงาน'],
+            ['96', 96, $en ? 'Successful results' : 'ผลสำเร็จของงาน'],
+            ['91', 91, $en ? 'Teamwork' : 'การทำงานเป็นทีม'],
+            ['95', 95, $en ? 'Satisfied customers' : 'ลูกค้าพึงพอใจ'],
+        ];
+        $portrait = image_src('https://www.bigevent.co.th/wp-content/uploads/2025/06/ว่าที่ร้อยตรีปกป้อง-มกรนันท์.jpg');
+        $hasPortrait = $portrait !== image_src('');
+        stage_page_hero(
+            'about',
+            $en ? ['We combine brand strategy with real event experience.'] : ['เราคือทีมออแกไนเซอร์', 'ที่ผสมกลยุทธ์แบรนด์', 'เข้ากับประสบการณ์จริง'],
+            $en ? 'Bigevent is a new-generation event organizer focused on meaningful event outcomes, practical production and technology that helps every project feel current and well managed.' : 'เราคือผู้พัฒนาอีเว้นท์ออแกไนเซอร์รุ่นใหม่ ที่คำนึงถึงประโยชน์ของผู้ที่ได้รับในการจัดงาน และนำนวัตกรรมเทคโนโลยีเข้าช่วยในการจัดการอีเว้นท์ให้เสมือนอยู่ในยุคใหม่เสมอ',
+            '72% 45%'
+        );
         ?>
-        <section class="px-4 py-20 sm:px-6 lg:px-8">
-            <div class="mx-auto grid max-w-7xl gap-10 lg:grid-cols-[.9fr_1.1fr] lg:items-center">
-                <div>
-                    <p class="text-sm font-extrabold uppercase tracking-[0.25em] text-coral">About Bigevent</p>
-                    <h1 class="mt-4 text-4xl font-extrabold tracking-tight sm:text-5xl"><?= current_lang() === 'en' ? 'We combine brand strategy with real event experience.' : 'เราคือทีมออแกไนเซอร์ที่ผสมกลยุทธ์แบรนด์เข้ากับประสบการณ์จริง' ?></h1>
-                    <p class="mt-6 text-lg leading-8 text-slate-600"><?= current_lang() === 'en' ? 'Bigevent is a new-generation event organizer focused on meaningful event outcomes, practical production and technology that helps every project feel current and well managed.' : 'เราคือผู้พัฒนาอีเว้นท์ออแกไนเซอร์รุ่นใหม่ ที่คำนึงถึงประโยชน์ของผู้ที่ได้รับในการจัดงาน และนำนวัตกรรมเทคโนโลยีเข้าช่วยในการจัดการอีเว้นท์ให้เสมือนอยู่ในยุคใหม่เสมอ' ?></p>
-                    <blockquote class="mt-6 rounded-[1.5rem] border-l-4 border-coral bg-white p-6 text-lg font-semibold leading-8 text-slate-800 shadow-sm"><?= current_lang() === 'en' ? '“We turn every possibility into an event people remember.”' : '“สร้างสรรค์ทุกความเป็นไปได้ ให้กลายเป็นงานอีเว้นท์ที่คนจดจำ”' ?></blockquote>
-                </div>
-                <div class="grid gap-4 sm:grid-cols-2">
-                    <?php foreach ([['4.5/5', 'Performance'], ['90', 'Design'], ['88', 'Process'], ['96', 'Successful Results'], ['91', 'Teamwork'], ['95', 'Satisfied Customer']] as [$num, $label]): ?>
-                        <div class="rounded-[1.5rem] bg-white p-8 shadow-sm">
-                            <div class="text-4xl font-extrabold text-coral"><?= e($num) ?></div>
-                            <div class="mt-2 text-sm font-semibold text-slate-500"><?= e($label) ?></div>
+        <section class="stage-band px-4 py-20 sm:px-6 lg:px-8">
+            <div class="mx-auto grid max-w-7xl gap-14 lg:grid-cols-[.9fr_1.1fr] lg:items-center">
+                <blockquote class="stage-quote"><?= $en ? stage_phrases(['“We turn every possibility into an event people remember.”']) : stage_phrases(['“สร้างสรรค์', 'ทุกความเป็นไปได้ ', 'ให้กลายเป็นงานอีเว้นท์', 'ที่คนจดจำ”']) ?></blockquote>
+                <dl class="stage-levels">
+                    <?php foreach ($scores as [$shown, $level, $label]): ?>
+                        <div class="stage-level" style="--level: <?= (int) $level ?>">
+                            <dt class="stage-level__label"><?= e($label) ?></dt>
+                            <dd class="stage-level__value"><?= e($shown) ?></dd>
                         </div>
                     <?php endforeach; ?>
-                </div>
+                </dl>
             </div>
         </section>
 
-        <section class="bg-white px-4 py-16 sm:px-6 lg:px-8">
-            <div class="mx-auto max-w-7xl">
-                <div class="mb-10 max-w-3xl">
-                    <p class="text-sm font-extrabold uppercase tracking-[0.25em] text-coral">Leadership</p>
-                    <h2 class="mt-3 text-3xl font-extrabold tracking-tight sm:text-4xl"><?= current_lang() === 'en' ? 'Leadership' : 'คณะผู้บริหาร' ?></h2>
-                    <p class="mt-4 text-base leading-8 text-slate-600"><?= current_lang() === 'en' ? 'The leadership team behind Big Event connects creativity, production and technology with real on-site experience.' : 'ทีมผู้บริหารที่ขับเคลื่อน Big Event ให้เป็นออแกไนเซอร์ยุคใหม่ เชื่อมความคิดสร้างสรรค์ งานโปรดักชัน และเทคโนโลยีเข้ากับประสบการณ์จริงในวันงาน' ?></p>
+        <section class="stage-services px-4 py-20 sm:px-6 lg:px-8">
+            <div class="mx-auto grid max-w-7xl gap-10 lg:grid-cols-[.9fr_1.1fr] lg:items-center">
+                <div>
+                    <h2 class="text-3xl font-extrabold tracking-tight sm:text-4xl"><?= $en ? 'Leadership' : 'คณะผู้บริหาร' ?></h2>
+                    <p class="mt-5 max-w-lg text-base leading-8 text-slate-300"><?= $en ? 'The leadership team behind Big Event connects creativity, production and technology with real on-site experience.' : 'ทีมผู้บริหารที่ขับเคลื่อน Big Event ให้เป็นออแกไนเซอร์ยุคใหม่ เชื่อมความคิดสร้างสรรค์ งานโปรดักชัน และเทคโนโลยีเข้ากับประสบการณ์จริงในวันงาน' ?></p>
                 </div>
-
-                <div class="grid max-w-4xl gap-6">
-                    <article class="overflow-hidden rounded-[2rem] border border-slate-100 bg-slate-50 shadow-sm">
-                        <div class="grid gap-0 sm:grid-cols-[220px_1fr]">
-                            <img src="<?= e(image_src('https://www.bigevent.co.th/wp-content/uploads/2025/06/ว่าที่ร้อยตรีปกป้อง-มกรนันท์.jpg')) ?>" alt="ว่าที่ร้อยตรีปกป้อง มกรนันท์" class="h-72 w-full object-cover sm:h-full">
-                            <div class="p-7">
-                                <p class="text-xs font-extrabold uppercase tracking-[0.22em] text-coral">Chief Executive Officer</p>
-                                <h3 class="mt-3 text-2xl font-extrabold">ว่าที่ร้อยตรีปกป้อง มกรนันท์</h3>
-                                <p class="mt-2 text-sm font-bold text-slate-500">CEO บริษัท บิ๊กอีเว้นท์ จำกัด</p>
-                                <p class="mt-5 text-sm leading-7 text-slate-600">มุ่งพัฒนาอีเว้นท์ออแกไนเซอร์รุ่นใหม่ที่นำเทคโนโลยี ระบบหลังบ้าน และการวัดผลมาช่วยยกระดับการจัดงานให้มีประสิทธิภาพและน่าจดจำ</p>
-                            </div>
-                        </div>
-                    </article>
-                </div>
+                <article class="stage-card stage-leader<?= $hasPortrait ? ' stage-leader--photo' : '' ?>" data-tilt>
+                    <?php if ($hasPortrait): ?><img src="<?= e($portrait) ?>" alt="ว่าที่ร้อยตรีปกป้อง มกรนันท์" loading="lazy"><?php endif; ?>
+                    <div>
+                        <h3 class="stage-leader__name" lang="th"><?= stage_phrases(['ว่าที่ร้อยตรีปกป้อง ', 'มกรนันท์']) ?></h3>
+                        <p class="mt-2 font-bold text-[#e8bd66]"><?= $en ? 'Chief Executive Officer, BIG EVENT CO., LTD.' : 'CEO บริษัท บิ๊กอีเว้นท์ จำกัด' ?></p>
+                        <p class="mt-5 leading-8 text-slate-300"><?= $en ? 'Building a new generation of event organizing, where technology, back-office systems and measurement make every event run better and stay in memory.' : 'มุ่งพัฒนาอีเว้นท์ออแกไนเซอร์รุ่นใหม่ที่นำเทคโนโลยี ระบบหลังบ้าน และการวัดผลมาช่วยยกระดับการจัดงานให้มีประสิทธิภาพและน่าจดจำ' ?></p>
+                    </div>
+                </article>
             </div>
         </section>
         <?php
+        stage_finale($en ? ['Tell us about ', 'your next event'] : ['เล่างานของคุณ', 'ให้ทีมเราฟัง']);
+        stage_depth_script();
     }, $lang === 'en' ? 'About Bigevent Organizer, the team behind creative event strategy, production and operations for brands and organizations.' : 'รู้จัก Bigevent ทีมออแกไนเซอร์ที่วางกลยุทธ์ ครีเอทีฟ โปรดักชัน และ operation สำหรับงานแบรนด์และองค์กร');
 }
 
@@ -3421,35 +3350,92 @@ function portfolio_page(): void
 {
     $items = all('portfolios');
     $lang = current_lang();
-    layout('ผลงานบริษัท', function () use ($items) {
+    layout($lang === 'en' ? 'Portfolio' : 'ผลงานบริษัท', function () use ($items) {
+        $en = current_lang() === 'en';
+        $groups = [];
+        foreach ($items as $item) {
+            $name = trim(localized($item, 'category'));
+            if ($name !== '') {
+                $groups[$name] = ($groups[$name] ?? 0) + 1;
+            }
+        }
+        arsort($groups);
+        $groups = array_filter($groups, static fn(int $count): bool => $count > 1); // a filter for a single project helps nobody
+        stage_page_hero(
+            'work',
+            $en ? ['Portfolio'] : ['ผลงานบริษัท'],
+            $en ? 'Selected event projects designed and produced by the Bigevent team. Open a picture for more photos and details.' : 'รวมงานอีเวนต์ที่ออกแบบและผลิตโดยทีม Bigevent กดที่ภาพเพื่อดูรูปเพิ่มและรายละเอียด',
+            '78% 30%',
+            'page-hero--work'
+        );
         ?>
-        <section class="px-4 py-16 sm:px-6 lg:px-8">
-            <div class="mx-auto max-w-7xl">
-                <div class="max-w-3xl">
-                    <p class="text-sm font-extrabold uppercase tracking-[0.25em] text-coral">Portfolio</p>
-                    <h1 class="mt-4 text-4xl font-extrabold"><?= current_lang() === 'en' ? 'Portfolio' : 'ผลงานบริษัท' ?></h1>
-                    <p class="mt-4 text-lg leading-8 text-slate-600"><?= current_lang() === 'en' ? 'Selected event projects designed and produced by the Bigevent team.' : 'รวมตัวอย่างงานอีเวนต์ที่ออกแบบและผลิตโดยทีม Bigevent' ?></p>
+        <section class="work-wall" aria-label="<?= $en ? 'All work' : 'ผลงานทั้งหมด' ?>" data-work>
+            <?php if (count($groups) > 1): ?>
+                <div class="work-wall__bar" data-work-filter hidden>
+                    <div class="stage-filter" role="group" aria-label="<?= $en ? 'Filter by type' : 'กรองตามประเภทงาน' ?>">
+                        <button type="button" aria-pressed="true" data-type=""><?= $en ? 'All' : 'ทั้งหมด' ?> <span><?= count($items) ?></span></button>
+                        <?php foreach ($groups as $name => $count): ?>
+                            <button type="button" aria-pressed="false" data-type="<?= e($name) ?>"><?= e($name) ?> <span><?= $count ?></span></button>
+                        <?php endforeach; ?>
+                    </div>
                 </div>
-                <div class="mt-10 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-                    <?php foreach ($items as $item): ?>
-                        <a href="<?= portfolio_url($item) ?>" class="group overflow-hidden rounded-[1.5rem] bg-white shadow-sm ring-1 ring-slate-100 transition hover:-translate-y-1 hover:shadow-soft">
-                            <img src="<?= e(image_src($item['image_path'])) ?>" alt="<?= e(localized($item, 'title')) ?>" class="h-64 w-full object-cover">
-                            <div class="p-6">
-                                <div class="flex items-center justify-between gap-3">
-                                    <p class="text-xs font-bold uppercase tracking-wider text-coral"><?= e(localized($item, 'category')) ?></p>
-                                    <p class="text-xs font-semibold text-slate-400"><?= e($item['event_date']) ?></p>
-                                </div>
-                                <h2 class="mt-2 text-xl font-extrabold"><?= e(localized($item, 'title')) ?></h2>
-                                <p class="mt-1 text-sm font-semibold text-slate-500"><?= e(localized($item, 'client')) ?> <?= localized($item, 'location') ? ' · ' . e(localized($item, 'location')) : '' ?></p>
-                                <p class="mt-4 text-sm leading-7 text-slate-600"><?= e(localized($item, 'description')) ?></p>
-                                <span class="mt-5 inline-flex items-center gap-2 text-sm font-extrabold text-coral"><?= e(t('details')) ?> <i data-lucide="arrow-right" class="h-4 w-4"></i></span>
-                            </div>
+            <?php endif; ?>
+            <?php // Whole pictures in full-width rows: each one takes room by its own shape (--shape), so a row has one height and nothing is cropped. ?>
+            <ul class="work-wall__list">
+                <?php foreach ($items as $index => $item): ?>
+                    <?php
+                    $src = image_src($item['image_path']);
+                    [$width, $height] = (str_starts_with($src, '/') ? @getimagesize(__DIR__ . $src) : false) ?: [3, 2];
+                    $srcset = responsive_image_srcset($item['image_path']);
+                    $early = $index < 3;
+                    ?>
+                    <li class="work-wall__item" data-type="<?= e(trim(localized($item, 'category'))) ?>" style="--shape: <?= round(max(.65, min(2.2, $width / $height)), 3) ?>">
+                        <a href="<?= e(portfolio_url($item)) ?>" class="work-wall__link">
+                            <picture class="work-wall__picture">
+                                <?php if ($srcset): // Phones never need the full-size file, however sharp the screen. ?><source media="(max-width: 599px)" srcset="<?= e(implode(', ', array_slice(explode(', ', $srcset), 0, 2))) ?>" sizes="100vw"><?php endif; ?>
+                                <img src="<?= e($src) ?>"<?php if ($srcset): ?> srcset="<?= e($srcset) ?>" sizes="<?= $early ? '' : 'auto, ' ?>40vw"<?php endif; ?> width="<?= (int) $width ?>" height="<?= (int) $height ?>" alt="" decoding="async"<?= $early ? '' : ' loading="lazy"' ?>>
+                            </picture>
+                            <span class="work-wall__name"><?= e(trim(localized($item, 'title'))) ?></span>
                         </a>
-                    <?php endforeach; ?>
-                </div>
-            </div>
+                    </li>
+                <?php endforeach; ?>
+            </ul>
         </section>
+        <script>
+            // The chosen type stays in the address (#Event), so coming back from a project shows the same pictures.
+            (() => {
+                const wall = document.querySelector('[data-work]');
+                const bar = wall.querySelector('[data-work-filter]');
+                if (!bar) return;
+                const buttons = [...bar.querySelectorAll('button')];
+                const items = [...wall.querySelectorAll('[data-type]:not(button)')];
+                const show = (chosen) => {
+                    buttons.forEach((button) => button.setAttribute('aria-pressed', String(button === chosen)));
+                    items.forEach((item) => { item.hidden = chosen.dataset.type !== '' && item.dataset.type !== chosen.dataset.type; });
+                };
+                let asked = '';
+                try { asked = decodeURIComponent(location.hash.slice(1)); } catch {}
+                const first = buttons.find((button) => asked && button.dataset.type === asked);
+                if (first) show(first);
+                bar.hidden = false;
+                bar.addEventListener('click', (event) => {
+                    const chosen = event.target.closest('button');
+                    if (!chosen) return;
+                    show(chosen);
+                    history.replaceState(history.state, '', chosen.dataset.type ? '#' + encodeURIComponent(chosen.dataset.type) : location.pathname + location.search);
+                    chosen.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                    const top = wall.getBoundingClientRect().top - document.querySelector('.site-header').offsetHeight;
+                    if (top < 0) scrollTo({ top: scrollY + top, behavior: 'instant' });
+                    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+                    items.filter((item) => !item.hidden && item.getBoundingClientRect().top < innerHeight).slice(0, 12).forEach((item, order) => {
+                        item.firstElementChild.animate([{ opacity: 0, transform: 'translateY(3rem)' }, { opacity: 1, transform: 'none' }], { duration: 420, delay: order * 45, easing: 'cubic-bezier(.2,.8,.3,1)', fill: 'backwards' });
+                    });
+                });
+            })();
+        </script>
         <?php
+        stage_finale($en ? ['Your event ', 'could be next'] : ['งานต่อไปบนหน้านี้', 'อาจเป็นงานของคุณ']);
+        stage_depth_script();
     }, $lang === 'en' ? 'Explore Bigevent event portfolio, including product launches, corporate events, exhibitions and organizational events.' : 'รวมผลงานจัดงานอีเวนต์ของ Bigevent ทั้ง Product Launch, Corporate Event, Exhibition และงานองค์กร', $items[0]['image_path'] ?? '');
 }
 
@@ -3626,88 +3612,74 @@ function services_page(): void
             ['การสรุปผลและประเมินผล', 'ตรวจสอบความสำเร็จจากเป้าหมาย ความพึงพอใจ และผลตอบรับจากผู้ร่วมงาน'],
         ];
         $serviceHighlights = current_lang() === 'en' ? [
-            ['event-organizer', 'calendar-check', 'Event Organizer', 'Corporate events, launches, seminars, company parties and press conferences with end-to-end coordination.'],
-            ['exhibition-seminar', 'presentation', 'Exhibition & Seminar', 'Exhibition booths, seminar flow, registration, speaker support and on-site team management.'],
-            ['concert-booth', 'music-2', 'Concert & Booth', 'Stage, lighting, sound, booth setup, technical crew and show-day operations.'],
-            ['media-production', 'clapperboard', 'Media Production', 'Photo, video, highlight content, PR materials and media assets for event communication.'],
+            ['event-organizer', 'stage', 'Event Organizer', 'Corporate events, launches, seminars, company parties and press conferences with end-to-end coordination.'],
+            ['exhibition-seminar', 'booth', 'Exhibition & Seminar', 'Exhibition booths, seminar flow, registration, speaker support and on-site team management.'],
+            ['concert-booth', 'light', 'Concert & Booth', 'Stage, lighting, sound, booth setup, technical crew and show-day operations.'],
+            ['media-production', 'camera', 'Media Production', 'Photo, video, highlight content, PR materials and media assets for event communication.'],
         ] : [
-            ['event-organizer', 'calendar-check', 'Event Organizer', 'รับจัดงานองค์กร งานเปิดตัวสินค้า งานสัมมนา งานเลี้ยงบริษัท และงานแถลงข่าวครบวงจร'],
-            ['exhibition-seminar', 'presentation', 'Exhibition & Seminar', 'ออกแบบบูธ งานแสดงสินค้า ระบบลงทะเบียน ดูแล flow สัมมนา วิทยากร และทีมหน้างาน'],
-            ['concert-booth', 'music-2', 'Concert & Booth', 'ดูแลเวที แสง สี เสียง บูธจัดแสดง ทีมเทคนิค และการดำเนินงานในวันจริง'],
-            ['media-production', 'clapperboard', 'Media Production', 'ผลิตภาพนิ่ง วิดีโอ highlight สื่อประชาสัมพันธ์ และ asset สำหรับสื่อสารงานอีเวนต์'],
+            ['event-organizer', 'stage', 'Event Organizer', 'รับจัดงานองค์กร งานเปิดตัวสินค้า งานสัมมนา งานเลี้ยงบริษัท และงานแถลงข่าวครบวงจร'],
+            ['exhibition-seminar', 'booth', 'Exhibition & Seminar', 'ออกแบบบูธ งานแสดงสินค้า ระบบลงทะเบียน ดูแล flow สัมมนา วิทยากร และทีมหน้างาน'],
+            ['concert-booth', 'light', 'Concert & Booth', 'ดูแลเวที แสง สี เสียง บูธจัดแสดง ทีมเทคนิค และการดำเนินงานในวันจริง'],
+            ['media-production', 'camera', 'Media Production', 'ผลิตภาพนิ่ง วิดีโอ highlight สื่อประชาสัมพันธ์ และ asset สำหรับสื่อสารงานอีเวนต์'],
         ];
+        $en = current_lang() === 'en';
+        stage_page_hero(
+            'services',
+            $en ? ['Full-service event organizer for every requirement.'] : ['รับจัดงานอีเว้นท์ ', 'บริการครบวงจร', 'สำหรับทุกความต้องการ'],
+            $en ? 'Events are essential for business and community communication. Our professional team plans, designs and manages every detail so your event runs smoothly and achieves its goals.' : 'งานอีเว้นท์เป็นส่วนสำคัญของธุรกิจและสังคม ไม่ว่าจะเป็นงานเปิดตัวสินค้า งานประชุมสัมมนา งานแต่งงาน หรือกิจกรรมส่งเสริมการขาย ทีมมืออาชีพช่วยให้ทุกอย่างดำเนินไปอย่างราบรื่นและประสบความสำเร็จตามเป้าหมาย',
+            '70% 35%'
+        );
         ?>
-        <section class="px-4 py-16 sm:px-6 lg:px-8">
-            <div class="mx-auto grid max-w-7xl gap-10 lg:grid-cols-[.9fr_1.1fr] lg:items-center">
-                <div>
-                    <p class="text-sm font-extrabold uppercase tracking-[0.25em] text-coral">Services</p>
-                    <h1 class="mt-4 text-4xl font-extrabold leading-tight sm:text-5xl"><?= current_lang() === 'en' ? 'Full-service event organizer for every requirement.' : 'รับจัดงานอีเว้นท์ บริการครบวงจรสำหรับทุกความต้องการ' ?></h1>
-                    <p class="mt-6 text-lg leading-8 text-slate-600"><?= current_lang() === 'en' ? 'Events are essential for business and community communication. Our professional team plans, designs and manages every detail so your event runs smoothly and achieves its goals.' : 'งานอีเว้นท์เป็นส่วนสำคัญของธุรกิจและสังคม ไม่ว่าจะเป็นงานเปิดตัวสินค้า งานประชุมสัมมนา งานแต่งงาน หรือกิจกรรมส่งเสริมการขาย ทีมมืออาชีพช่วยให้ทุกอย่างดำเนินไปอย่างราบรื่นและประสบความสำเร็จตามเป้าหมาย' ?></p>
-                </div>
-                <img src="<?= e(image_src('https://www.bigevent.co.th/wp-content/uploads/2024/08/Big-Event-บิ๊กอีเว้นท์-รับจัดงานอีเว้นท์-3.jpg')) ?>" alt="รับจัดงานอีเว้นท์ By บิ๊กอีเว้นท์" class="h-full max-h-[460px] w-full rounded-[2rem] object-cover shadow-soft">
-            </div>
-        </section>
-
-        <section id="service-focus" class="bg-slate-950 px-4 py-16 text-white sm:px-6 lg:px-8">
+        <section id="service-focus" class="stage-services px-4 py-20 sm:px-6 lg:px-8">
             <div class="mx-auto max-w-7xl">
-                <div class="max-w-3xl">
-                    <p class="text-sm font-extrabold uppercase tracking-[0.25em] text-gold">Service focus</p>
-                    <h2 class="mt-3 text-3xl font-extrabold"><?= current_lang() === 'en' ? 'Core services' : 'บริการหลักของเรา' ?></h2>
-                </div>
-                <div class="mt-8 grid gap-5 md:grid-cols-2 lg:grid-cols-4">
-                    <?php foreach ($serviceHighlights as [$id, $icon, $title, $desc]): ?>
-                        <article id="<?= e($id) ?>" class="scroll-mt-24 rounded-[1.5rem] border border-white/10 bg-white/5 p-6">
-                            <div class="grid h-11 w-11 place-items-center rounded-2xl bg-white text-slate-950">
-                                <i data-lucide="<?= e($icon) ?>" class="h-5 w-5"></i>
+                <h2 class="text-3xl font-extrabold tracking-tight sm:text-4xl"><?= $en ? 'Core services' : 'บริการหลักของเรา' ?></h2>
+                <div class="service-models">
+                    <?php foreach ($serviceHighlights as [$id, $model, $title, $desc]): ?>
+                        <article id="<?= e($id) ?>" class="stage-card service-model" data-tilt>
+                            <img src="<?= e(stage_asset("img/stage/service-{$model}.webp")) ?>" width="900" height="900" alt="" loading="lazy">
+                            <div>
+                                <h3 class="text-2xl font-extrabold"><?= e($title) ?></h3>
+                                <p class="mt-3 leading-8 text-slate-300"><?= e($desc) ?></p>
                             </div>
-                            <h3 class="mt-5 text-xl font-extrabold"><?= e($title) ?></h3>
-                            <p class="mt-3 text-sm leading-7 text-slate-300"><?= e($desc) ?></p>
                         </article>
                     <?php endforeach; ?>
                 </div>
             </div>
         </section>
 
-        <section class="bg-white px-4 py-16 sm:px-6 lg:px-8">
+        <section class="bg-[#f6f4ef] px-4 py-20 sm:px-6 lg:px-8">
             <div class="mx-auto max-w-7xl">
-                <div class="max-w-3xl">
-                    <p class="text-sm font-extrabold uppercase tracking-[0.25em] text-coral">Event types</p>
-                    <h2 class="mt-3 text-3xl font-extrabold"><?= current_lang() === 'en' ? 'Event types we support' : 'ประเภทของงานอีเว้นท์ที่ให้บริการ' ?></h2>
-                </div>
-                <div class="mt-8 grid gap-5 md:grid-cols-3">
+                <h2 class="text-3xl font-extrabold tracking-tight sm:text-4xl"><?= $en ? 'Event types we support' : 'ประเภทของงานอีเว้นท์ที่ให้บริการ' ?></h2>
+                <dl class="event-types">
                     <?php foreach ($eventTypes as [$title, $desc]): ?>
-                        <div class="rounded-[1.5rem] border border-slate-100 bg-slate-50 p-6">
-                            <h3 class="text-xl font-extrabold"><?= e($title) ?></h3>
-                            <p class="mt-3 text-sm leading-7 text-slate-600"><?= e($desc) ?></p>
+                        <div>
+                            <dt><?= e($title) ?></dt>
+                            <dd><?= e($desc) ?></dd>
                         </div>
                     <?php endforeach; ?>
-                </div>
+                </dl>
             </div>
         </section>
 
-        <section class="px-4 py-16 sm:px-6 lg:px-8">
-            <div class="mx-auto max-w-7xl">
-                <div class="grid gap-10 lg:grid-cols-[.8fr_1.2fr]">
-                    <div>
-                        <p class="text-sm font-extrabold uppercase tracking-[0.25em] text-coral">Process</p>
-                        <h2 class="mt-3 text-3xl font-extrabold"><?= current_lang() === 'en' ? 'Our process' : 'ขั้นตอนการให้บริการ' ?></h2>
-                        <p class="mt-4 text-slate-600"><?= current_lang() === 'en' ? 'From concept development and venue planning to decoration, equipment, crew and full event management.' : 'ครอบคลุมตั้งแต่การกำหนดแนวคิด การเลือกสถานที่ การออกแบบตกแต่ง การจัดหาอุปกรณ์ ทีมงาน และการบริหารจัดการทั้งหมด' ?></p>
-                    </div>
-                    <div class="space-y-4">
-                        <?php foreach ($steps as $i => [$title, $desc]): ?>
-                            <div class="flex gap-4 rounded-[1.5rem] bg-white p-5 shadow-sm">
-                                <div class="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-slate-950 text-sm font-extrabold text-white"><?= $i + 1 ?></div>
-                                <div>
-                                    <h3 class="font-extrabold"><?= e($title) ?></h3>
-                                    <p class="mt-1 text-sm leading-7 text-slate-600"><?= e($desc) ?></p>
-                                </div>
-                            </div>
-                        <?php endforeach; ?>
-                    </div>
+        <section class="stage-band px-4 py-20 sm:px-6 lg:px-8">
+            <div class="mx-auto grid max-w-7xl gap-12 lg:grid-cols-[.8fr_1.2fr]">
+                <div class="lg:sticky lg:top-28 lg:self-start">
+                    <h2 class="text-3xl font-extrabold tracking-tight sm:text-4xl"><?= $en ? 'Our process' : 'ขั้นตอนการให้บริการ' ?></h2>
+                    <p class="mt-5 max-w-md leading-8 text-slate-300"><?= $en ? 'From concept development and venue planning to decoration, equipment, crew and full event management.' : 'ครอบคลุมตั้งแต่การกำหนดแนวคิด การเลือกสถานที่ การออกแบบตกแต่ง การจัดหาอุปกรณ์ ทีมงาน และการบริหารจัดการทั้งหมด' ?></p>
                 </div>
+                <ol class="cue-list">
+                    <?php foreach ($steps as [$title, $desc]): ?>
+                        <li>
+                            <h3><?= e($title) ?></h3>
+                            <p><?= e($desc) ?></p>
+                        </li>
+                    <?php endforeach; ?>
+                </ol>
             </div>
         </section>
         <?php
+        stage_finale($en ? ['Not sure which service ', 'you need? Ask us'] : ['ยังไม่แน่ใจว่าต้องใช้อะไร', 'ให้ทีมเราช่วยคิด']);
+        stage_depth_script();
     }, $lang === 'en' ? 'Full-service event organizer for planning, creative design, equipment, crew, lighting, sound, stage and on-site event management by BIG EVENT CO., LTD.' : 'รับจัดงานอีเว้นท์ครบวงจร วางแผน ออกแบบ จัดหาอุปกรณ์ ทีมงาน แสง สี เสียง เวที และบริหารจัดการหน้างานโดยบริษัท บิ๊กอีเว้นท์ จำกัด', image_src('https://www.bigevent.co.th/wp-content/uploads/2024/08/Big-Event-บิ๊กอีเว้นท์-รับจัดงานอีเว้นท์.jpg'));
 }
 
@@ -4030,43 +4002,52 @@ function contact_page(): void
     $lang = current_lang();
     $flash = flash();
     layout($lang === 'en' ? 'Contact Us' : 'ติดต่อเรา', function () use ($flash) {
-        ?>
-        <section class="px-4 py-16 sm:px-6 lg:px-8">
-            <div class="mx-auto grid max-w-7xl gap-8 lg:grid-cols-[.9fr_1.1fr]">
-                <div>
-                    <p class="text-sm font-extrabold uppercase tracking-[0.25em] text-coral">Contact</p>
-                    <h1 class="mt-4 text-4xl font-extrabold"><?= current_lang() === 'en' ? 'Contact BIG EVENT CO., LTD.' : 'ติดต่อบริษัท บิ๊กอีเว้นท์ จำกัด' ?></h1>
-                    <p class="mt-5 text-lg leading-8 text-slate-600"><?= current_lang() === 'en' ? 'Send your name, phone number, event type, date and venue. Our team will contact you to estimate the right format and budget.' : 'ส่งชื่อ เบอร์โทร ประเภทงาน วันที่จัดงาน และสถานที่ ทีมงานจะติดต่อกลับเพื่อช่วยประเมินรูปแบบและงบประมาณ' ?></p>
-                    <div class="mt-8">
-                        <?= contact_links_html('light') ?>
-                    </div>
-                    <a href="<?= e(setting('google_maps_url', 'https://maps.app.goo.gl/S1gbvFiQm2sfMyjt8')) ?>" target="_blank" rel="noopener" class="mt-6 inline-flex items-center gap-2 rounded-2xl bg-white px-5 py-3 text-sm font-extrabold text-slate-900 shadow-sm ring-1 ring-slate-200 hover:bg-slate-950 hover:text-white">
-                        <i data-lucide="map" class="h-4 w-4"></i>
-                        <?= current_lang() === 'en' ? 'Open Google Maps' : 'เปิดแผนที่ Google Maps' ?>
-                    </a>
-                </div>
-                <form method="post" action="<?= e(url_for('/contact')) ?>" class="rounded-[2rem] bg-white p-6 shadow-soft">
+        $en = current_lang() === 'en';
+        // [name, label, type, extra attributes, spans both columns]
+        $fields = [
+            ['name', $en ? 'Contact name' : 'ชื่อผู้ติดต่อ', 'text', 'required autocomplete="name"', false],
+            ['phone', $en ? 'Phone number' : 'เบอร์โทรศัพท์', 'tel', 'required inputmode="tel" autocomplete="tel" placeholder="08x-xxx-xxxx"', false],
+            ['event_type', $en ? 'Event type' : 'ประเภทงาน', 'text', 'placeholder="' . ($en ? 'e.g. seminar, booth' : 'เช่น สัมมนา, บูธ') . '"', false],
+            ['event_date', $en ? 'Event date' : 'วันที่จัดงาน', 'date', '', false],
+            ['venue', $en ? 'Venue' : 'สถานที่', 'text', 'placeholder="' . ($en ? 'Venue / province' : 'สถานที่ / จังหวัด') . '"', true],
+        ];
+        stage_page_hero(
+            'contact',
+            $en ? ['Contact ', 'BIG EVENT CO., LTD.'] : ['ติดต่อบริษัท ', 'บิ๊กอีเว้นท์ จำกัด'],
+            $en ? 'Send your name, phone number, event type, date and venue. Our team will contact you to estimate the right format and budget.' : 'ส่งชื่อ เบอร์โทร ประเภทงาน วันที่จัดงาน และสถานที่ ทีมงานจะติดต่อกลับเพื่อช่วยประเมินรูปแบบและงบประมาณ',
+            '88% 30%',
+            'page-hero--contact',
+            function () use ($flash, $fields, $en) {
+                ?>
+                <form method="post" action="<?= e(url_for('/contact')) ?>" class="stage-form">
                     <?= csrf_field() ?>
                     <input type="hidden" name="source_path" value="<?= e(path()) ?>">
                     <input type="text" name="website" value="" tabindex="-1" autocomplete="off" class="hidden" aria-hidden="true">
-                    <div class="grid gap-4 sm:grid-cols-2">
-                        <div><label class="admin-label"><?= current_lang() === 'en' ? 'Contact name' : 'ชื่อผู้ติดต่อ' ?></label><input class="admin-field" name="name" required placeholder="<?= current_lang() === 'en' ? 'Contact name' : 'ชื่อผู้ติดต่อ' ?>"></div>
-                        <div><label class="admin-label"><?= current_lang() === 'en' ? 'Phone number' : 'เบอร์โทรศัพท์' ?></label><input class="admin-field" name="phone" required inputmode="tel" placeholder="08x-xxx-xxxx"></div>
-                        <div><label class="admin-label"><?= current_lang() === 'en' ? 'Event type' : 'ประเภทงาน' ?></label><input class="admin-field" name="event_type" placeholder="<?= current_lang() === 'en' ? 'Seminar, booth, launch...' : 'สัมมนา, บูธ, เปิดตัวสินค้า...' ?>"></div>
-                        <div><label class="admin-label"><?= current_lang() === 'en' ? 'Event date' : 'วันที่จัดงาน' ?></label><input class="admin-field" name="event_date" type="date"></div>
-                        <div class="sm:col-span-2"><label class="admin-label"><?= current_lang() === 'en' ? 'Venue' : 'สถานที่' ?></label><input class="admin-field" name="venue" placeholder="<?= current_lang() === 'en' ? 'Venue / province' : 'สถานที่ / จังหวัด' ?>"></div>
-                    </div>
                     <?php if ($flash): ?>
-                        <div class="mt-5 flex items-start gap-3 rounded-2xl border px-4 py-3 text-sm font-extrabold shadow-sm <?= $flash['type'] === 'error' ? 'border-red-100 bg-red-50 text-red-700' : 'border-emerald-100 bg-emerald-50 text-emerald-700' ?>">
-                            <i data-lucide="<?= $flash['type'] === 'error' ? 'alert-circle' : 'check-circle-2' ?>" class="mt-0.5 h-5 w-5 shrink-0"></i>
+                        <p class="stage-form__notice<?= $flash['type'] === 'error' ? ' stage-form__notice--error' : '' ?>" role="<?= $flash['type'] === 'error' ? 'alert' : 'status' ?>">
+                            <i data-lucide="<?= $flash['type'] === 'error' ? 'alert-circle' : 'check-circle-2' ?>" class="h-5 w-5 shrink-0"></i>
                             <span><?= e($flash['message']) ?></span>
-                        </div>
+                        </p>
                     <?php endif; ?>
-                    <button class="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-slate-950 px-5 py-4 text-sm font-extrabold text-white hover:bg-coral"><?= current_lang() === 'en' ? 'Send Request' : 'ส่งข้อมูล' ?> <i data-lucide="send" class="h-4 w-4"></i></button>
+                    <?php foreach ($fields as [$name, $label, $type, $attributes, $wide]): ?>
+                        <div<?= $wide ? ' class="stage-form__wide"' : '' ?>>
+                            <label for="contact-<?= $name ?>"><?= e($label) ?></label>
+                            <input id="contact-<?= $name ?>" name="<?= $name ?>" type="<?= $type ?>" <?= $attributes ?>>
+                        </div>
+                    <?php endforeach; ?>
+                    <button class="stage-button stage-button--primary stage-form__wide"><?= $en ? 'Send request' : 'ส่งข้อมูล' ?></button>
                 </form>
-            </div>
-        </section>
-        <?php
+                <div class="page-hero__contacts">
+                    <?= contact_links_html('dark') ?>
+                    <div class="stage-hero__buttons">
+                        <a href="<?= e(setting('google_maps_url', 'https://maps.app.goo.gl/S1gbvFiQm2sfMyjt8')) ?>" target="_blank" rel="noopener" class="stage-button stage-button--secondary"><?= $en ? 'Open Google Maps' : 'เปิดแผนที่ Google Maps' ?></a>
+                        <a href="<?= e(setting('line_oa_url', LINE_OA_URL)) ?>" target="_blank" rel="noopener" class="stage-button stage-button--secondary">LINE OA</a>
+                    </div>
+                </div>
+                <?php
+            }
+        );
+        stage_depth_script();
     }, $lang === 'en' ? 'Contact Bigevent for event quotations and consultation for product launches, corporate events, exhibitions and organizational events.' : 'ติดต่อ Bigevent เพื่อขอใบเสนอราคาและปรึกษาการจัดงานอีเวนต์ Product Launch, Corporate Event, Exhibition และงานองค์กร');
 }
 

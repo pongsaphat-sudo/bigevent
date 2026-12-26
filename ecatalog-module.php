@@ -125,6 +125,17 @@ function ecatalog_url(array $catalog, ?string $lang = null): string
     return localized_url($lang, '/ecatalog/' . rawurlencode($slug));
 }
 
+function ecatalog_is_readable(array $catalog): bool
+{
+    return !empty($catalog['pdf_path']) || trim((string) ($catalog['book_url'] ?? '')) !== '';
+}
+
+// The book itself, open. The reader script opens it on the spot; without the script this is its own page.
+function ecatalog_read_url(array $catalog, ?string $lang = null): string
+{
+    return ecatalog_url($catalog, $lang) . (ecatalog_is_readable($catalog) ? '#read' : '');
+}
+
 function ecatalog_pdf_url(array $catalog, bool $download = false): string
 {
     $path = '/ecatalog/' . rawurlencode((string) $catalog['slug']) . ($download ? '/download' : '/pdf');
@@ -152,9 +163,23 @@ function ecatalog_cover(array $catalog): string
     return trim((string) ($catalog['cover_image_path'] ?? '')) ?: '/assets/img/og-default.png';
 }
 
-function ecatalog_book_mockup(array $catalog, string $variant = 'card'): string
+/** Width divided by height, taken from the cover picture, so that each book on the shelf has its real shape. */
+function ecatalog_cover_ratio(array $catalog): float
 {
-    $variant = in_array($variant, ['card', 'home', 'hero'], true) ? $variant : 'card';
+    $path = rawurldecode((string) parse_url(trim((string) ($catalog['cover_image_path'] ?? '')), PHP_URL_PATH));
+    $size = $path !== '' && is_file(__DIR__ . '/' . ltrim($path, '/')) ? @getimagesize(__DIR__ . '/' . ltrim($path, '/')) : false;
+    return $size && $size[1] > 0 ? round(max(0.55, min(1.5, $size[0] / $size[1])), 4) : 0.707;
+}
+
+/** Browsers split unknown Thai words such as “อีแคตตาล็อก” in two; a title breaks at its spaces first. */
+function ecatalog_title_html(string $title): string
+{
+    return implode(' ', array_map(static fn (string $word): string => '<span class="title-word' . (mb_strlen($word) > 16 ? ' title-word--long' : '') . '">' . e($word) . '</span>', preg_split('/\s+/u', trim($title)) ?: []));
+}
+
+/** The picture on the front: the uploaded cover, or one drawn from the title. */
+function ecatalog_cover_face(array $catalog, string $loading = 'lazy'): string
+{
     $title = ecatalog_localized($catalog, 'title');
     $client = ecatalog_localized($catalog, 'client_name');
     $category = ecatalog_localized($catalog, 'category');
@@ -163,56 +188,66 @@ function ecatalog_book_mockup(array $catalog, string $variant = 'card'): string
     $hasCustomCover = $coverPath !== '' && basename(parse_url($coverPath, PHP_URL_PATH) ?: $coverPath) !== 'og-default.png';
     ob_start();
     ?>
-    <span class="ecatalog-book-stage ecatalog-book-stage--<?= e($variant) ?>" aria-hidden="true">
-        <span class="ecatalog-book ecatalog-book--<?= e($variant) ?>">
+    <?php if ($hasCustomCover): ?>
+        <img src="<?= e($coverPath) ?>" alt="" loading="<?= e($loading) ?>" draggable="false">
+    <?php else: ?>
+        <span class="ecatalog-book__generated-cover">
+            <span class="ecatalog-book__brand"><span>BE</span><b>BIGEVENT</b></span>
+            <span class="ecatalog-book__cover-rule"></span>
+            <?php if ($category !== ''): ?><span class="ecatalog-book__kicker"><?= e($category) ?></span><?php endif; ?>
+            <span class="ecatalog-book__generated-title" style="--title: <?= round(min(1, 6.6 / sqrt(max(1, mb_strlen($title)))), 3) ?>"><?= ecatalog_title_html($title) ?></span>
+            <?php if ($client !== ''): ?><span class="ecatalog-book__generated-client"><?= e($client) ?></span><?php endif; ?>
+            <span class="ecatalog-book__generated-footer"><span>E-CATALOG</span><span><?= e($year) ?></span></span>
+        </span>
+    <?php endif; ?>
+    <?php
+    return ob_get_clean();
+}
+
+/** The book in the homepage cards. */
+function ecatalog_book_mockup(array $catalog): string
+{
+    ob_start();
+    ?>
+    <span class="ecatalog-book-stage" aria-hidden="true">
+        <span class="ecatalog-book">
             <span class="ecatalog-book__pages"></span>
             <span class="ecatalog-book__cover">
-                <?php if ($hasCustomCover): ?>
-                    <img src="<?= e($coverPath) ?>" alt="" loading="lazy">
-                <?php else: ?>
-                    <span class="ecatalog-book__generated-cover">
-                        <span class="ecatalog-book__brand"><span>BE</span> BIGEVENT</span>
-                        <span class="ecatalog-book__cover-rule"></span>
-                        <?php if ($category !== ''): ?><span class="ecatalog-book__kicker"><?= e($category) ?></span><?php endif; ?>
-                        <span class="ecatalog-book__generated-title"><?= e($title) ?></span>
-                        <?php if ($client !== ''): ?><span class="ecatalog-book__generated-client"><?= e($client) ?></span><?php endif; ?>
-                        <span class="ecatalog-book__generated-footer"><span>E-CATALOG</span><span><?= e($year) ?></span></span>
-                    </span>
-                <?php endif; ?>
+                <?= ecatalog_cover_face($catalog) ?>
                 <span class="ecatalog-book__spine"></span>
                 <span class="ecatalog-book__shine"></span>
             </span>
             <span class="ecatalog-book__edge"></span>
         </span>
-        <span class="sr-only"><?= e($title) ?></span>
     </span>
     <?php
     return ob_get_clean();
 }
 
-function ecatalog_card(array $catalog): string
+/** Books standing on a shelf. Pressing one opens it in the reader, on the same page. */
+function ecatalog_shelf(array $catalogs, bool $labels = true): string
 {
-    $title = ecatalog_localized($catalog, 'title');
-    $description = ecatalog_localized($catalog, 'description');
-    $category = ecatalog_localized($catalog, 'category');
-    $client = ecatalog_localized($catalog, 'client_name');
-    $year = trim((string) ($catalog['publication_year'] ?? ''));
+    $lang = current_lang();
     ob_start();
     ?>
-    <article class="group flex h-full flex-col overflow-hidden rounded-[1.75rem] bg-white shadow-sm ring-1 ring-slate-200/70 transition duration-300 hover:-translate-y-1 hover:shadow-soft">
-        <a href="<?= e(ecatalog_url($catalog)) ?>" class="relative block overflow-hidden bg-[radial-gradient(circle_at_top,#334155,#0f172a_72%)]" aria-label="<?= e((current_lang() === 'en' ? 'Open ' : 'เปิด ') . $title) ?>">
-            <?= ecatalog_book_mockup($catalog, 'card') ?>
-            <span class="absolute left-4 top-4 inline-flex items-center gap-2 rounded-full bg-white/90 px-3 py-1.5 text-xs font-black uppercase tracking-[.14em] text-slate-900 backdrop-blur"><i data-lucide="book-open" class="h-3.5 w-3.5"></i>E-Catalog</span>
-            <?php if ($year !== ''): ?><span class="absolute bottom-4 right-4 rounded-full bg-slate-950/75 px-3 py-1 text-xs font-bold text-white backdrop-blur"><?= e($year) ?></span><?php endif; ?>
-        </a>
-        <div class="flex flex-1 flex-col p-6">
-            <?php if ($category !== ''): ?><p class="text-xs font-extrabold uppercase tracking-[.18em] text-coral"><?= e($category) ?></p><?php endif; ?>
-            <h2 class="mt-2 text-xl font-extrabold leading-snug text-slate-950"><a href="<?= e(ecatalog_url($catalog)) ?>" class="hover:text-coral"><?= e($title) ?></a></h2>
-            <?php if ($client !== ''): ?><p class="mt-2 text-sm font-semibold text-slate-500"><?= e($client) ?></p><?php endif; ?>
-            <?php if ($description !== ''): ?><p class="mt-4 line-clamp-3 text-sm leading-7 text-slate-600"><?= e($description) ?></p><?php endif; ?>
-            <a href="<?= e(ecatalog_url($catalog)) ?>" class="mt-6 inline-flex items-center gap-2 text-sm font-extrabold text-slate-900 hover:text-coral"><?= current_lang() === 'en' ? 'View catalog' : 'เปิดดูแคตตาล็อก' ?><i data-lucide="arrow-right" class="h-4 w-4"></i></a>
-        </div>
-    </article>
+    <ul class="shelf<?= $labels ? '' : ' shelf--bare' ?>">
+        <?php foreach ($catalogs as $index => $catalog): $title = ecatalog_localized($catalog, 'title'); $client = ecatalog_localized($catalog, 'client_name'); ?>
+            <li class="shelf__place" style="--ratio: <?= ecatalog_cover_ratio($catalog) ?>; --turn: <?= min($index, 11) ?>">
+                <a href="<?= e(ecatalog_read_url($catalog)) ?>" class="shelf-item" data-book-origin="<?= (int) $catalog['id'] ?>"<?= ecatalog_is_readable($catalog) ? ' data-book-open="' . (int) $catalog['id'] . '"' : '' ?> aria-label="<?= e(($lang === 'en' ? 'Open ' : 'เปิดอ่าน ') . $title) ?>" draggable="false">
+                    <span class="shelf-item__slot" data-book-slot aria-hidden="true">
+                        <span class="shelf-item__shadow"></span>
+                        <span class="shelf-book">
+                            <span class="shelf-book__back"></span>
+                            <span class="shelf-book__side"></span>
+                            <span class="shelf-book__paper"></span>
+                            <span class="shelf-book__cover"><?= ecatalog_cover_face($catalog, $index < 4 ? 'eager' : 'lazy') ?></span>
+                        </span>
+                    </span>
+                    <?php if ($labels): ?><span class="shelf-item__label"><strong><?= ecatalog_title_html($title) ?></strong><?php if ($client !== ''): ?><span><?= e($client) ?></span><?php endif; ?></span><?php endif; ?>
+                </a>
+            </li>
+        <?php endforeach; ?>
+    </ul>
     <?php
     return ob_get_clean();
 }
@@ -294,30 +329,38 @@ function ecatalog_index_page(): void
         'description' => $description,
         'url' => absolute_url(localized_url($lang, '/ecatalog')),
     ]]);
-    layout($title, function () use ($lang, $q, $category, $year, $catalogs, $categories, $years, $total, $page, $perPage): void {
+    $filtered = $q !== '' || $category !== '' || $year > 0;
+    // A handful of books needs no search box: they are all in view.
+    $searchable = $filtered || (int) db()->query('SELECT COUNT(*) FROM ecatalogs WHERE is_published = 1')->fetchColumn() > 8;
+    layout($title, function () use ($lang, $q, $category, $year, $catalogs, $categories, $years, $total, $page, $perPage, $filtered, $searchable): void {
+        $en = $lang === 'en';
         ?>
-        <div>
-            <section class="relative overflow-hidden bg-slate-950 px-4 pb-20 pt-28 text-white sm:px-6 lg:px-8">
-                <div class="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(225,91,79,.3),transparent_35%),radial-gradient(circle_at_bottom_left,rgba(200,155,60,.22),transparent_35%)]"></div>
-                <div class="relative mx-auto max-w-7xl">
-                    <p class="text-sm font-black uppercase tracking-[.28em] text-gold">Digital publications</p>
-                    <h1 class="mt-4 max-w-3xl text-4xl font-black leading-tight sm:text-6xl"><?= $lang === 'en' ? 'E-Catalog Library' : 'คลัง E-Catalog' ?></h1>
-                    <p class="mt-5 max-w-2xl text-base leading-8 text-slate-300"><?= $lang === 'en' ? 'Explore interactive catalogs and download available PDF editions.' : 'เลือกชมแคตตาล็อกแบบอินเทอร์แอ็กทีฟ และดาวน์โหลดฉบับ PDF ที่เปิดให้บริการ' ?></p>
-                </div>
-            </section>
-            <section class="bg-[#f3f0ea] px-4 py-14 sm:px-6 lg:px-8">
-                <div class="mx-auto max-w-7xl">
-                    <form method="get" action="<?= e(url_for('/ecatalog')) ?>" class="grid gap-3 rounded-[1.5rem] bg-white p-4 shadow-sm md:grid-cols-[1fr_240px_180px_auto]">
-                        <input class="rounded-2xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-coral" type="search" name="q" value="<?= e($q) ?>" placeholder="<?= $lang === 'en' ? 'Search catalogs or clients' : 'ค้นหาชื่อแคตตาล็อกหรือลูกค้า' ?>">
-                        <select class="rounded-2xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-coral" name="category"><option value=""><?= $lang === 'en' ? 'All categories' : 'ทุกหมวดหมู่' ?></option><?php foreach ($categories as $item): $label = ecatalog_localized($item, 'category', $lang); ?><option value="<?= e($label) ?>" <?= $category === $label ? 'selected' : '' ?>><?= e($label) ?></option><?php endforeach; ?></select>
-                        <select class="rounded-2xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-coral" name="year"><option value="0"><?= $lang === 'en' ? 'All years' : 'ทุกปี' ?></option><?php foreach ($years as $itemYear): ?><option value="<?= (int) $itemYear ?>" <?= $year === (int) $itemYear ? 'selected' : '' ?>><?= (int) $itemYear ?></option><?php endforeach; ?></select>
-                        <button class="rounded-2xl bg-slate-950 px-6 py-3 text-sm font-extrabold text-white hover:bg-coral"><?= $lang === 'en' ? 'Search' : 'ค้นหา' ?></button>
-                    </form>
-                    <div class="mt-8 flex items-center justify-between"><p class="text-sm font-bold text-slate-500"><?= $lang === 'en' ? $total . ' catalogs' : 'พบ ' . $total . ' รายการ' ?></p><?php if ($q !== '' || $category !== '' || $year > 0): ?><a href="<?= e(url_for('/ecatalog')) ?>" class="text-sm font-extrabold text-coral"><?= $lang === 'en' ? 'Clear filters' : 'ล้างตัวกรอง' ?></a><?php endif; ?></div>
-                    <?php if ($catalogs): ?><div class="mt-6 grid gap-6 md:grid-cols-2 xl:grid-cols-3"><?php foreach ($catalogs as $catalog) { echo ecatalog_card($catalog); } ?></div><?= pagination_html($total, $page, $perPage) ?><?php else: ?><div class="mt-6 rounded-[2rem] bg-white p-12 text-center shadow-sm"><i data-lucide="book-x" class="mx-auto h-12 w-12 text-slate-300"></i><h2 class="mt-4 text-xl font-extrabold"><?= $lang === 'en' ? 'No catalogs found' : 'ไม่พบแคตตาล็อก' ?></h2></div><?php endif; ?>
-                </div>
-            </section>
-        </div>
+        <section class="book-wall">
+            <div class="book-wall__inner">
+                <header class="book-wall__head">
+                    <h1 class="book-wall__title"><?= $en ? 'E-Catalog Library' : 'คลัง E-Catalog' ?></h1>
+                    <p class="book-wall__summary"><?= $en ? 'Pick a book and it opens right here.' : 'กดเล่มที่อยากอ่าน หนังสือจะเปิดขึ้นมาตรงนี้เลย' ?></p>
+                    <?php if ($searchable): ?>
+                        <form method="get" action="<?= e(url_for('/ecatalog')) ?>" class="shelf-search" role="search">
+                            <input type="search" name="q" value="<?= e($q) ?>" placeholder="<?= $en ? 'Search catalogs or clients' : 'ค้นหาชื่อแคตตาล็อกหรือลูกค้า' ?>" aria-label="<?= $en ? 'Search catalogs or clients' : 'ค้นหาชื่อแคตตาล็อกหรือลูกค้า' ?>">
+                            <select name="category" aria-label="<?= $en ? 'Category' : 'หมวดหมู่' ?>"><option value=""><?= $en ? 'All categories' : 'ทุกหมวดหมู่' ?></option><?php foreach ($categories as $item): $label = ecatalog_localized($item, 'category', $lang); ?><option value="<?= e($label) ?>" <?= $category === $label ? 'selected' : '' ?>><?= e($label) ?></option><?php endforeach; ?></select>
+                            <select name="year" aria-label="<?= $en ? 'Year' : 'ปี' ?>"><option value="0"><?= $en ? 'All years' : 'ทุกปี' ?></option><?php foreach ($years as $itemYear): ?><option value="<?= (int) $itemYear ?>" <?= $year === (int) $itemYear ? 'selected' : '' ?>><?= (int) $itemYear ?></option><?php endforeach; ?></select>
+                            <button class="stage-button stage-button--primary"><?= $en ? 'Search' : 'ค้นหา' ?></button>
+                        </form>
+                    <?php endif; ?>
+                    <?php if ($filtered): ?><p class="shelf-found"><?= $en ? $total . ($total === 1 ? ' catalog' : ' catalogs') : 'พบ ' . $total . ' เล่ม' ?> <a href="<?= e(url_for('/ecatalog')) ?>"><?= $en ? 'Show all books' : 'ดูทุกเล่ม' ?></a></p><?php endif; ?>
+                </header>
+                <?php if ($catalogs): ?>
+                    <?= ecatalog_shelf($catalogs) ?>
+                    <?= pagination_html($total, $page, $perPage) ?>
+                <?php elseif (!$filtered): ?>
+                    <p class="shelf-empty"><?= $en ? 'There are no books on the shelf yet.' : 'ยังไม่มีหนังสือบนชั้น' ?></p>
+                <?php else: ?>
+                    <p class="shelf-empty"><?= $en ? 'No book matches. Try another word or show all books.' : 'ไม่มีเล่มที่ตรงกับคำค้น ลองใช้คำอื่น หรือกดดูทุกเล่ม' ?></p>
+                <?php endif; ?>
+            </div>
+        </section>
+        <?= ecatalog_reader($catalogs, $lang) ?>
         <?php
     }, $description);
 }
@@ -349,52 +392,110 @@ function ecatalog_detail_page(string $slug): void
     $relatedStmt->execute([(int) $catalog['id'], $catalog['category'] ?? '', $catalog['category_en'] ?? '']);
     $related = $relatedStmt->fetchAll();
     layout($title, function () use ($catalog, $lang, $bookUrl, $hasNativePdf, $related): void {
+        $en = $lang === 'en';
         $displayTitle = ecatalog_localized($catalog, 'title', $lang);
         $displayDescription = ecatalog_localized($catalog, 'description', $lang);
+        $facts = array_filter([
+            $lang === 'en' ? 'Client' : 'ลูกค้า' => ecatalog_localized($catalog, 'client_name', $lang),
+            $lang === 'en' ? 'Category' : 'หมวดหมู่' => ecatalog_localized($catalog, 'category', $lang),
+            $lang === 'en' ? 'Year' : 'ปี' => (string) ($catalog['publication_year'] ?? ''),
+        ]);
         ?>
-        <div class="bg-slate-950 text-white">
-            <section class="px-4 pb-10 pt-28 sm:px-6 lg:px-8">
-                <div class="mx-auto grid max-w-7xl gap-8 lg:grid-cols-[300px_1fr] lg:items-center">
-                    <?= ecatalog_book_mockup($catalog, 'hero') ?>
-                    <div>
-                        <div class="flex flex-wrap gap-2"><span class="rounded-full bg-gold/15 px-3 py-1 text-xs font-black uppercase tracking-[.16em] text-gold">E-Catalog</span><?php if (!empty($catalog['publication_year'])): ?><span class="rounded-full bg-white/10 px-3 py-1 text-xs font-bold text-slate-200"><?= (int) $catalog['publication_year'] ?></span><?php endif; ?></div>
-                        <h1 class="mt-5 text-4xl font-black leading-tight sm:text-5xl"><?= e($displayTitle) ?></h1>
-                        <?php if ($displayDescription !== ''): ?><p class="mt-5 max-w-3xl whitespace-pre-line text-base leading-8 text-slate-300"><?= e($displayDescription) ?></p><?php endif; ?>
-                        <div class="mt-6 flex flex-wrap gap-x-7 gap-y-3 text-sm text-slate-300"><?php if (ecatalog_localized($catalog, 'client_name', $lang) !== ''): ?><span><strong class="text-white"><?= $lang === 'en' ? 'Client:' : 'ลูกค้า:' ?></strong> <?= e(ecatalog_localized($catalog, 'client_name', $lang)) ?></span><?php endif; ?><?php if (ecatalog_localized($catalog, 'category', $lang) !== ''): ?><span><strong class="text-white"><?= $lang === 'en' ? 'Category:' : 'หมวดหมู่:' ?></strong> <?= e(ecatalog_localized($catalog, 'category', $lang)) ?></span><?php endif; ?></div>
-                        <div class="mt-7 flex flex-wrap gap-3"><?php if ($hasNativePdf): ?><a href="#ecatalog-reader" class="inline-flex items-center gap-2 rounded-full bg-white px-5 py-3 text-sm font-extrabold text-slate-950 hover:bg-gold"><i data-lucide="book-open" class="h-4 w-4"></i><?= $lang === 'en' ? 'Read online' : 'เปิดอ่านบนเว็บ' ?></a><?php elseif ($bookUrl !== ''): ?><a href="<?= e($bookUrl) ?>" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 rounded-full bg-white px-5 py-3 text-sm font-extrabold text-slate-950 hover:bg-gold"><i data-lucide="maximize-2" class="h-4 w-4"></i><?= $lang === 'en' ? 'Open full screen' : 'เปิดเต็มหน้าจอ' ?></a><?php endif; ?><?php if ($hasNativePdf): ?><a href="<?= e(ecatalog_pdf_url($catalog, true)) ?>" class="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-5 py-3 text-sm font-extrabold text-white hover:bg-white/20"><i data-lucide="download" class="h-4 w-4"></i><?= $lang === 'en' ? 'Download PDF' : 'ดาวน์โหลด PDF' ?></a><?php endif; ?><?php if (is_admin()): ?><a href="/admin/ecatalog/edit?id=<?= (int) $catalog['id'] ?>" class="inline-flex items-center gap-2 rounded-full border border-coral/40 bg-coral/10 px-5 py-3 text-sm font-extrabold text-coral"><i data-lucide="pencil" class="h-4 w-4"></i><?= $lang === 'en' ? 'Edit' : 'แก้ไข' ?></a><?php endif; ?></div>
-                        <?= ecatalog_share_panel($catalog) ?>
+        <section class="book-wall book-wall--one">
+            <div class="book-wall__inner">
+                <div class="book-wall__copy">
+                    <h1 class="page-hero__title"><?= e($displayTitle) ?></h1>
+                    <?php if ($displayDescription !== ''): ?><p class="page-hero__summary whitespace-pre-line"><?= e($displayDescription) ?></p><?php endif; ?>
+                    <?php if ($facts): ?><dl class="book-facts"><?php foreach ($facts as $label => $value): ?><div><dt><?= e($label) ?></dt><dd><?= e($value) ?></dd></div><?php endforeach; ?></dl><?php endif; ?>
+                    <?php if (!$hasNativePdf && $bookUrl === ''): ?><p class="page-hero__summary"><?= $en ? 'This book has no file to read yet.' : 'เล่มนี้ยังไม่มีไฟล์ให้เปิดอ่าน' ?></p><?php endif; ?>
+                    <div class="stage-hero__buttons">
+                        <?php if ($hasNativePdf || $bookUrl !== ''): ?>
+                            <a href="<?= e($hasNativePdf ? ecatalog_pdf_url($catalog) : $bookUrl) ?>" class="stage-button stage-button--primary" data-book-open="<?= (int) $catalog['id'] ?>"><i data-lucide="book-open" class="h-5 w-5"></i><?= $en ? 'Open the book' : 'เปิดอ่าน' ?></a>
+                        <?php endif; ?>
+                        <?php if ($hasNativePdf): ?><a href="<?= e(ecatalog_pdf_url($catalog, true)) ?>" class="stage-button stage-button--secondary"><i data-lucide="download" class="h-5 w-5"></i><?= $en ? 'Download PDF' : 'ดาวน์โหลด PDF' ?></a><?php endif; ?>
+                        <?php if (is_admin()): ?><a href="/admin/ecatalog/edit?id=<?= (int) $catalog['id'] ?>" class="stage-button stage-button--secondary"><i data-lucide="pencil" class="h-5 w-5"></i><?= $en ? 'Edit' : 'แก้ไข' ?></a><?php endif; ?>
                     </div>
+                    <?= ecatalog_share_panel($catalog) ?>
+                    <a class="book-wall__back" href="<?= e(url_for('/ecatalog')) ?>"><?= $en ? 'See every book on the shelf' : 'ดูหนังสือทุกเล่มบนชั้น' ?></a>
+                </div>
+                <?= ecatalog_shelf([$catalog], false) ?>
+            </div>
+        </section>
+        <?php if ($related): ?>
+            <section class="book-wall">
+                <div class="book-wall__inner">
+                    <header class="book-wall__head"><h2 class="book-wall__title"><?= $en ? 'Related books' : 'เล่มที่เกี่ยวข้อง' ?></h2></header>
+                    <?= ecatalog_shelf($related) ?>
                 </div>
             </section>
-            <?php if ($hasNativePdf): ?><?= ecatalog_native_reader($catalog, $lang) ?><?php elseif ($bookUrl !== ''): ?><section class="mx-auto max-w-[1600px] bg-[#202124]"><iframe src="<?= e($bookUrl) ?>" title="<?= e($displayTitle) ?>" class="block h-[calc(100dvh-5rem)] min-h-[680px] w-full border-0" loading="eager" allow="fullscreen"></iframe><div class="border-t border-white/10 px-4 py-4 text-center text-sm text-slate-400"><?= $lang === 'en' ? 'If the reader does not load, use “Open full screen” above.' : 'หากตัวอ่านไม่แสดงผล กรุณากด “เปิดเต็มหน้าจอ” ด้านบน' ?></div></section><?php else: ?><section class="px-4 py-16 text-center"><div class="mx-auto max-w-xl rounded-[2rem] bg-white/5 p-10 ring-1 ring-white/10"><i data-lucide="book-x" class="mx-auto h-12 w-12 text-gold"></i><h2 class="mt-4 text-2xl font-extrabold"><?= $lang === 'en' ? 'No reader is available yet' : 'ยังไม่มีไฟล์สำหรับเปิดอ่าน' ?></h2></div></section><?php endif; ?>
-            <?php if ($related): ?><section class="bg-[#f3f0ea] px-4 py-16 text-slate-950 sm:px-6 lg:px-8"><div class="mx-auto max-w-7xl"><h2 class="text-3xl font-black"><?= $lang === 'en' ? 'Related catalogs' : 'E-Catalog ที่เกี่ยวข้อง' ?></h2><div class="mt-7 grid gap-6 md:grid-cols-2 xl:grid-cols-3"><?php foreach ($related as $item) { echo ecatalog_card($item); } ?></div></div></section><?php endif; ?>
-        </div>
+        <?php endif; ?>
+        <?= ecatalog_reader([$catalog, ...$related], $lang) ?>
         <?php
     }, $description, ecatalog_cover($catalog));
 }
 
-function ecatalog_native_reader(array $catalog, string $lang): string
+/** The reader for every book on this page. One window, one canvas; the script fills in the book that was pressed. */
+function ecatalog_reader(array $catalogs, string $lang): string
 {
-    $pdfUrl = ecatalog_pdf_url($catalog);
-    $downloadUrl = ecatalog_pdf_url($catalog, true);
-    $storedPdf = __DIR__ . '/storage/ecatalog-pdfs/' . basename((string) $catalog['pdf_path']);
-    $pdfBytes = is_file($storedPdf) ? filesize($storedPdf) : 0;
+    $books = [];
+    foreach (array_filter($catalogs, 'ecatalog_is_readable') as $catalog) {
+        $book = ['title' => ecatalog_localized($catalog, 'title', $lang), 'url' => ecatalog_url($catalog, $lang)];
+        if (!empty($catalog['pdf_path'])) {
+            $stored = __DIR__ . '/storage/ecatalog-pdfs/' . basename((string) $catalog['pdf_path']);
+            $book += ['pdf' => ecatalog_pdf_url($catalog), 'bytes' => is_file($stored) ? filesize($stored) : 0, 'download' => ecatalog_pdf_url($catalog, true)];
+        } else {
+            $book += ['embed' => trim((string) $catalog['book_url'])];
+        }
+        $books[(int) $catalog['id']] = $book;
+    }
+    if (!$books) {
+        return '';
+    }
+    $en = $lang === 'en';
+    $engine = stage_asset('js/book-engine.mjs');
+    $icon = static fn (string $name): string => '<i data-lucide="' . $name . '" class="h-5 w-5" aria-hidden="true"></i>';
     ob_start();
     ?>
-    <section id="ecatalog-reader" class="native-reader" data-native-reader data-pdf-url="<?= e($pdfUrl) ?>" data-pdf-bytes="<?= (int) $pdfBytes ?>" data-lang="<?= e($lang) ?>" aria-label="<?= $lang === 'en' ? 'E-Catalog reader' : 'ตัวอ่าน E-Catalog' ?>">
-        <div class="native-reader__header">
-            <div><p class="native-reader__eyebrow">BIGEVENT DIGITAL PUBLICATION</p><h2><?= $lang === 'en' ? 'Read this catalog' : 'เปิดอ่านแคตตาล็อก' ?></h2><p class="native-reader__hint"><?= $lang === 'en' ? 'Turn pages here on our website. No external viewer.' : 'พลิกอ่านได้บนเว็บไซต์นี้ ไม่ต้องเปิดเว็บภายนอก' ?></p></div>
-            <div class="native-reader__header-actions"><button type="button" data-reader-thumbnails aria-expanded="false"><?= $lang === 'en' ? 'Pages' : 'ดูทุกหน้า' ?></button><button type="button" data-reader-fullscreen><?= $lang === 'en' ? 'Full screen' : 'เต็มหน้าจอ' ?></button><a href="<?= e($downloadUrl) ?>"><?= $lang === 'en' ? 'Download PDF' : 'ดาวน์โหลด PDF' ?></a></div>
+    <dialog class="book-reader" data-book-reader data-engine="<?= e($engine) ?>" data-lang="<?= e($lang) ?>">
+        <script type="application/json" data-book-list><?= json_encode($books, JSON_HEX_TAG | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?></script>
+        <div class="book-reader__shell" data-book-shell>
+            <div class="book-reader__backdrop" aria-hidden="true"></div>
+            <canvas class="book-reader__canvas" data-book-canvas tabindex="-1" autofocus role="img"></canvas>
+            <div class="book-reader__frame" data-book-frame></div>
+            <header class="book-reader__bar book-reader__bar--top">
+                <p class="book-reader__title" data-book-title></p>
+                <div class="book-reader__tools">
+                    <button type="button" data-book-pages-toggle aria-expanded="false"><?= $icon('layout-grid') ?><span><?= $en ? 'All pages' : 'ทุกหน้า' ?></span></button>
+                    <a href="#" data-book-download hidden><?= $icon('download') ?><span><?= $en ? 'Download' : 'ดาวน์โหลด' ?></span></a>
+                    <a href="#" data-book-outside target="_blank" rel="noopener noreferrer" hidden><?= $icon('external-link') ?><span><?= $en ? 'New tab' : 'แท็บใหม่' ?></span></a>
+                    <button type="button" data-book-share><?= $icon('share-2') ?><span data-book-share-label data-done="<?= $en ? 'Link copied' : 'คัดลอกลิงก์แล้ว' ?>"><?= $en ? 'Share' : 'แชร์' ?></span></button>
+                    <button type="button" class="book-reader__fullscreen" data-book-fullscreen><?= $icon('maximize') ?><span><?= $en ? 'Full screen' : 'เต็มจอ' ?></span></button>
+                    <button type="button" class="book-reader__close" data-book-close><?= $icon('x') ?><span><?= $en ? 'Close' : 'ปิด' ?></span></button>
+                </div>
+            </header>
+            <div class="book-reader__pages" data-book-pages hidden></div>
+            <footer class="book-reader__bar book-reader__bar--bottom">
+                <button type="button" class="book-reader__turn" data-book-prev aria-label="<?= $en ? 'Previous page' : 'หน้าก่อนหน้า' ?>" disabled><?= $icon('chevron-left') ?></button>
+                <div class="book-reader__place">
+                    <span class="book-reader__counter" data-book-counter><?= $en ? 'Opening the book' : 'กำลังเปิดหนังสือ' ?></span>
+                    <span class="book-reader__progress" data-book-progress aria-hidden="true"></span>
+                    <input type="range" class="book-reader__slider" data-book-slider min="1" max="1" value="1" aria-label="<?= $en ? 'Go to page' : 'เลื่อนไปหน้า' ?>">
+                </div>
+                <button type="button" class="book-reader__turn" data-book-next aria-label="<?= $en ? 'Next page' : 'หน้าถัดไป' ?>" disabled><?= $icon('chevron-right') ?></button>
+                <div class="book-reader__zoom">
+                    <button type="button" data-book-zoom-out aria-label="<?= $en ? 'Zoom out' : 'ย่อ' ?>" disabled><?= $icon('zoom-out') ?></button>
+                    <button type="button" data-book-zoom-in aria-label="<?= $en ? 'Zoom in' : 'ขยาย' ?>"><?= $icon('zoom-in') ?></button>
+                </div>
+            </footer>
+            <div class="book-reader__failure" data-book-failure role="alert" hidden>
+                <p><?= $en ? 'The book did not load. Check your connection, then try again.' : 'โหลดหนังสือไม่สำเร็จ ลองเช็กอินเทอร์เน็ตแล้วกดโหลดใหม่' ?></p>
+                <button type="button" class="stage-button stage-button--primary"><?= $en ? 'Load again' : 'โหลดใหม่' ?></button>
+            </div>
+            <p class="sr-only" data-book-status role="status"></p>
         </div>
-        <div class="native-reader__body">
-            <div class="native-reader__stage" data-reader-stage tabindex="0"><div class="native-reader__book" data-reader-book></div><p class="native-reader__message" data-reader-message role="status"><?= $lang === 'en' ? 'Loading book…' : 'กำลังโหลดหนังสือ…' ?></p></div>
-            <div class="native-reader__thumbnails" data-reader-thumbnails-panel hidden></div>
-        </div>
-        <div class="native-reader__toolbar"><button type="button" data-reader-prev aria-label="<?= $lang === 'en' ? 'Previous page' : 'หน้าก่อนหน้า' ?>" disabled>← <span><?= $lang === 'en' ? 'Previous' : 'ก่อนหน้า' ?></span></button><span class="native-reader__counter" data-reader-counter>— / —</span><button type="button" data-reader-next aria-label="<?= $lang === 'en' ? 'Next page' : 'หน้าถัดไป' ?>" disabled><span><?= $lang === 'en' ? 'Next' : 'ถัดไป' ?></span> →</button><span class="native-reader__toolbar-separator"></span><button type="button" data-reader-zoom-out aria-label="<?= $lang === 'en' ? 'Zoom out' : 'ย่อ' ?>">−</button><span class="native-reader__zoom" data-reader-zoom-label>100%</span><button type="button" data-reader-zoom-in aria-label="<?= $lang === 'en' ? 'Zoom in' : 'ขยาย' ?>">+</button></div>
-        <p class="native-reader__tip"><?= $lang === 'en' ? 'Click a page or drag its corner to turn it. Arrow keys and swipes also work.' : 'คลิกหน้ากระดาษหรือลากมุมหน้าเพื่อพลิกได้ ใช้ปุ่มลูกศรหรือปัดหน้าจอได้เช่นกัน' ?></p>
-    </section>
-    <link rel="stylesheet" href="/assets/vendor/page-flip/stPageFlip.css?v=2.0.7">
-    <script type="module" src="/assets/js/ecatalog-reader.mjs?v=5"></script>
+    </dialog>
+    <link rel="modulepreload" href="<?= e($engine) ?>">
+    <script type="module" src="<?= e(stage_asset('js/ecatalog-reader.mjs')) ?>"></script>
     <?php
     return ob_get_clean();
 }
@@ -410,6 +511,8 @@ function serve_ecatalog_pdf(string $slug, bool $download = false): void
     if (!$base || !$file || !str_starts_with($file, $base . DIRECTORY_SEPARATOR) || !is_file($file)) {
         not_found();
     }
+    // A long download must not hold this visitor's session: other pages and later parts of the file would wait for it.
+    session_write_close();
     $filename = slugify(ecatalog_localized($catalog, 'title')) . '.pdf';
     $asciiFilename = 'ecatalog-' . (int) $catalog['id'] . '.pdf';
     $size = filesize($file);
@@ -512,9 +615,9 @@ function render_home_ecatalog_section(): void
             <div class="ecatalog-home-shelf mt-10">
                 <?php foreach ($catalogs as $catalog): ?>
                     <?php $title = ecatalog_localized($catalog, 'title'); $client = ecatalog_localized($catalog, 'client_name'); ?>
-                    <a href="<?= e(ecatalog_url($catalog)) ?>" class="ecatalog-home-item group" aria-label="<?= e(($lang === 'en' ? 'Open ' : 'เปิด ') . $title) ?>">
+                    <a href="<?= e(ecatalog_read_url($catalog)) ?>" class="ecatalog-home-item group" data-book-origin="<?= (int) $catalog['id'] ?>"<?= ecatalog_is_readable($catalog) ? ' data-book-open="' . (int) $catalog['id'] . '"' : '' ?> aria-label="<?= e(($lang === 'en' ? 'Open ' : 'เปิด ') . $title) ?>">
                         <span class="ecatalog-home-item__display">
-                            <?= ecatalog_book_mockup($catalog, 'home') ?>
+                            <?= ecatalog_book_mockup($catalog) ?>
                         </span>
                         <span class="ecatalog-home-item__meta">
                             <span class="ecatalog-home-item__eyebrow">E-Catalog<?= !empty($catalog['publication_year']) ? ' · ' . (int) $catalog['publication_year'] : '' ?></span>
@@ -527,6 +630,7 @@ function render_home_ecatalog_section(): void
             </div>
         </div>
     </section>
+    <?= ecatalog_reader($catalogs, $lang) ?>
     <?php
 }
 

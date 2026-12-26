@@ -3,13 +3,17 @@ import { existsSync, mkdirSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-// Run after importing legacy images or adding homepage content:
+// Run after importing legacy images or adding pictures to the homepage or the portfolio page:
 // node scripts/build-responsive-images.mjs
 const root = process.cwd();
-const response = await fetch('http://127.0.0.1:8088/');
-if (!response.ok) throw new Error(`Homepage returned ${response.status}`);
-const html = await response.text();
-const paths = [...new Set([...html.matchAll(/(?:src|data-src)="(\/uploads\/[^"?]+)"/g)].map((match) => match[1]))];
+let html = '';
+for (const page of ['/', '/portfolio']) {
+  const response = await fetch('http://127.0.0.1:8088' + page);
+  if (!response.ok) throw new Error(`${page} returned ${response.status}`);
+  html += await response.text();
+}
+const paths = [...new Set([...html.matchAll(/(?:src|data-src)="(\/uploads\/[^"?]+)"/g)].map((match) => match[1]))]
+  .filter((path) => !path.startsWith('/uploads/responsive/'));
 const outputDir = join(root, 'uploads', 'responsive');
 mkdirSync(outputDir, { recursive: true });
 let created = 0;
@@ -29,4 +33,4 @@ for (const path of paths) {
   }
 }
 
-console.log(`Created ${created} responsive WebP images from ${paths.length} homepage sources.`);
+console.log(`Created ${created} responsive WebP images from ${paths.length} pictures.`);
