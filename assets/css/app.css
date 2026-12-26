@@ -794,8 +794,8 @@ main:has(> .book-wall), body:has(main > .book-wall) { background: var(--site-nav
 .book-wall nav a.bg-slate-950 { color: #142032; background: var(--site-gold); }
 
 /* While a book is open the words on the page step back; the wall, the shelf and the other books stay in view. */
-body:has(main > .book-wall) :is(.site-header, footer), .book-wall :is(.book-wall__head, .book-wall__copy, .shelf-item__label, nav) { transition: opacity .3s ease .18s; }
-.book-is-up body:has(main > .book-wall) :is(.site-header, footer), .book-is-up .book-wall :is(.book-wall__head, .book-wall__copy, .shelf-item__label, nav) { opacity: 0; transition-delay: 0s; }
+body:has(main > .book-wall) :is(.site-header, footer:not(.book-reader__bar)), .book-wall :is(.book-wall__head, .book-wall__copy, .shelf-item__label, nav) { transition: opacity .3s ease .18s; }
+.book-is-up body:has(main > .book-wall) :is(.site-header, footer:not(.book-reader__bar)), .book-is-up .book-wall :is(.book-wall__head, .book-wall__copy, .shelf-item__label, nav) { opacity: 0; transition-delay: 0s; }
 .book-wall ~ .book-reader .book-reader__backdrop { opacity: .8; }
 
 /* One book on its own page. */
@@ -811,6 +811,9 @@ body:has(main > .book-wall) :is(.site-header, footer), .book-wall :is(.book-wall
 .book-is-open { overflow: hidden; }
 .book-reader { position: fixed; inset: 0; width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0; overflow: hidden; border: 0; color: #fff; background: none; }
 .book-reader::backdrop { background: none; }
+/* Fingers belong to the book: without this a quick double tap on a button zooms the whole page, and the canvas gives no way back. */
+.book-reader, .book-reader * { touch-action: none; }
+.book-is-open #cookieConsentBanner { visibility: hidden; }   /* it would show through behind the buttons */
 .book-reader__shell { position: relative; width: 100%; height: 100%; overflow: hidden; }
 .book-reader__backdrop { position: absolute; inset: 0; background: var(--site-navy); opacity: .975; animation: book-fade .42s ease-out; }
 .book-reader__backdrop::after { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse 62% 70% at 50% 46%, rgba(86,110,156,.42), rgba(11,20,37,0)); }
@@ -858,6 +861,7 @@ body:has(main > .book-wall) :is(.site-header, footer), .book-wall :is(.book-wall
 .book-reader__zoom { display: flex; }
 
 .book-reader__pages { position: absolute; z-index: 3; right: 0; bottom: 84px; left: 0; display: flex; gap: .9rem; overflow-x: auto; padding: 1rem 1.5rem; background: rgba(11,20,37,.94); animation: book-fade .18s ease-out; }
+.book-reader__pages, .book-reader__pages * { touch-action: pan-x; }
 .book-reader__pages[hidden] { display: none; }
 .book-reader__pages button { position: relative; flex: 0 0 auto; height: clamp(120px, 24vh, 200px); aspect-ratio: var(--ratio, .707); padding: 0; background: #f9f6f1; }
 .book-reader__pages button:first-child { margin-left: auto; }
@@ -887,7 +891,7 @@ body:has(main > .book-wall) :is(.site-header, footer), .book-wall :is(.book-wall
   .book-reader__bar--top { padding: .35rem .35rem .35rem 1rem; }
   .book-reader__title { font-size: .95rem; }
   .book-reader__tools { gap: 0; }
-  .book-reader__tools span, .book-reader__zoom, .book-reader__tools .book-reader__fullscreen { display: none; }
+  .book-reader__tools span, .book-reader:not(.is-zoomed) .book-reader__zoom, .book-reader__zoom [data-book-zoom-in], .book-reader__tools .book-reader__fullscreen { display: none; }
   .book-reader__bar--bottom { gap: .75rem; padding-inline: .9rem; }
   .book-reader__place { flex: 1; width: auto; }
 }

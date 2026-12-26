@@ -468,8 +468,13 @@ export class Book {
   down(event) {
     if (event.button !== 0 || this.flight.x < 0.9 || this.landing) return;
     this.onTouch();
-    this.canvas.setPointerCapture?.(event.pointerId);
+    // The first finger down means that no other is: one whose end never arrived would turn every swipe into a pinch.
+    if (event.isPrimary && this.pointers.size) {
+      if (this.drag?.leaf !== undefined) this.release(true);
+      this.pointers.clear(); this.pinch = null; this.drag = null;
+    }
     this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    try { this.canvas.setPointerCapture(event.pointerId); } catch { /* the finger is gone already */ }
     this.peek(0);
     if (this.pointers.size === 2) {
       if (this.drag?.leaf !== undefined) this.release(true);
@@ -504,7 +509,7 @@ export class Book {
     drag.trail.push([event.timeStamp, event.clientX]);
     while (drag.trail.length > 2 && event.timeStamp - drag.trail[0][0] > 90) drag.trail.shift();
     if (drag.leaf === undefined) {
-      if (Math.abs(dx) < 7 || Math.abs(dx) < Math.abs(dy) * 0.8 || this.still) return;
+      if (Math.abs(dx) < 7 || Math.abs(dx) < Math.abs(dy) * 0.8) return;
       const forward = dx < 0, index = forward ? this.position : this.position - 1;
       if (index < 0 || (forward && this.position >= this.max)) return;
       const leaf = this.leaves[index], at = drag.x - this.viewWidth / 2 - this.shift();
@@ -537,7 +542,7 @@ export class Book {
   up(event, cancelled = false) {
     if (!this.pointers.delete(event.pointerId)) return;
     if (this.pinch) {
-      if (this.pointers.size === 0) { this.pinch = null; if (this.view.zoom.x < 1.08) this.setZoom(1, 0, 0); }
+      if (this.pointers.size === 0) { this.pinch = null; if (this.view.zoom.x < 1.2) this.setZoom(1, 0, 0); }
       return;
     }
     const drag = this.drag;
@@ -547,6 +552,10 @@ export class Book {
       drag.trail.push([event.timeStamp, cancelled ? drag.trail.at(-1)[1] : event.clientX]);
       while (drag.trail.length > 2 && event.timeStamp - drag.trail[0][0] > 90) drag.trail.shift();
       this.release(cancelled);
+    } else if (!cancelled && drag.panned) {
+      // Zoomed in, a swipe moves the page; one that goes well past its edge turns it.
+      const dx = event.clientX - drag.x, past = Math.abs(drag.panX + dx) - this.panLimit(this.zoom).x;
+      if (past > 60 && Math.abs(dx) > Math.abs(event.clientY - drag.y) * 1.5) { if (dx < 0) this.next(); else this.previous(); }
     } else if (!cancelled && !drag.panned && this.zoom <= 1.001 && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 9) {
       const x = event.clientX - this.viewWidth / 2;
       if (this.single ? x < -this.viewWidth * 0.18 : x < this.shift()) this.previous(); else this.next();

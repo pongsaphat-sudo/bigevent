@@ -62,6 +62,8 @@ function startReader(dialog, Book) {
   const books = JSON.parse(find('list').textContent), waitingText = counter.textContent, pageTitle = document.title;
   const english = dialog.dataset.lang === 'en';
   const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const phone = window.matchMedia('(max-width: 767px)');   // one button there: back to the whole page
+  const viewport = document.querySelector('meta[name="viewport"]'), freeZoom = viewport?.content;
 
   const shelf = new Map(); // books opened so far, latest last
   let current = null, book = null, painting = false, touched = false, welcomed = false;
@@ -276,7 +278,7 @@ function startReader(dialog, Book) {
   previous.addEventListener('click', act(() => book.previous()));
   next.addEventListener('click', act(() => book.next()));
   zoomIn.addEventListener('click', act(() => book.zoomAt(book.zoom * 1.5)));
-  zoomOut.addEventListener('click', act(() => book.zoomAt(book.zoom / 1.5 < 1.1 ? 1 : book.zoom / 1.5)));
+  zoomOut.addEventListener('click', act(() => book.zoomAt(phone.matches || book.zoom / 1.5 < 1.1 ? 1 : book.zoom / 1.5)));
   slider.addEventListener('input', act(() => book.go(Number(slider.value) - 1)));
   failure.querySelector('button').addEventListener('click', () => { failure.hidden = true; void load(current); });
 
@@ -356,6 +358,7 @@ function startReader(dialog, Book) {
     touched = welcomed = false;
     const bar = window.innerWidth - document.documentElement.clientWidth;
     dialog.showModal();
+    if (viewport) viewport.content = `${freeZoom}, maximum-scale=1`;   // undoes a zoomed page; the book has its own zoom
     document.documentElement.classList.add('book-is-open', 'book-is-up');
     document.documentElement.style.paddingRight = bar ? `${bar}px` : '';   // the page behind stays where it is
     if (location.pathname !== pathOf(id) || !isRead()) history.pushState({ book: id, from: location.href }, '', `${pathOf(id)}#read`);
@@ -411,6 +414,7 @@ function startReader(dialog, Book) {
     if (!dialog.open) return;
     current.origin?.classList.remove('is-away');
     dialog.close();
+    if (viewport) viewport.content = freeZoom;
     dialog.classList.remove('is-closing', 'is-fading');
     if (current.entry.embed) dialog.classList.remove('is-loaded');
     document.documentElement.classList.remove('book-is-open', 'book-is-up');
@@ -420,6 +424,7 @@ function startReader(dialog, Book) {
   }
 
   find('close').addEventListener('click', close);
+  dialog.addEventListener('gesturestart', (event) => event.preventDefault());   // Safari's own page zoom
   dialog.addEventListener('cancel', (event) => { event.preventDefault(); if (!sheet.hidden) { closeSheet(); return; } close(); });
   const ownPath = location.pathname;
   window.addEventListener('popstate', () => {
